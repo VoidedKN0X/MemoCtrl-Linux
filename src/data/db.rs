@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The memos and attachments kept on the phone, for every signed-in account (MemoDatabase.kt). Held in
+//! memory and written to ~/.local/share/memoctrl/memos.json a moment after every change (and when the
+//! app quits), so the app works offline. Every change bumps [revision] and tells the window.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use serde::{Deserialize, Serialize};
+
+use crate::api::{Location, Visibility};
+
+/// A memo kept on the phone. Every change is saved here first and synced to the server after.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct MemoEntity {
+    pub identifier: String,
+    pub remote_id: Option<String>,
+    pub account_key: String,
+    pub content: String,
+    pub date: i64,
+    pub visibility: Visibility,
+    pub pinned: bool,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub needs_sync: bool,
+    #[serde(default)]
+    pub is_deleted: bool,
+    pub last_modified: i64,
+    #[serde(default)]
+    pub last_synced_at: Option<i64>,
+    #[serde(default)]
+    pub location: Option<Location>,
+    /// Filled in when read with its attachments; never stored with the memo.
+    #[serde(skip)]
+    pub resources: Vec<ResourceEntity>,
+}
+
+/// An attachment kept on the phone: a server file, a local copy of one, or a file not uploaded yet.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ResourceEntity {
+    pub identifier: String,
+    pub remote_id: Option<String>,
+    pub account_key: String,
+    pub date: i64,
+    pub filename: String,
+    /// Server address, or a file:// address while it isn't uploaded.
+    pub uri: String,
+    /// A copy of the file on the phone, when there is one.
+    #[serde(default)]
+    pub local_uri: Option<String>,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+    #[serde(default)]
+    pub memo_id: Option<String>,
+}
+
+impl ResourceEntity {
+    pub fn is_image(&self) -> bool {
+        self.mime_type.as_deref().map(|m| m.starts_with("image/")).unwrap_or(false)
+    }
+    pub fn is_audio(&self) -> bool {
+        self.mime_type.as_deref().map(|m| m.starts_with("audio/")).unwrap_or(false)
+            || ["m4a", "mp3", "ogg", "oga", "opus", "wav", "aac", "flac", "amr", "3gp"].contains(&self.filename.rsplit('.').next().unwrap_or("").to_lowercase().as_str())
+    }
+    /// Where to load it from: the local copy when there is one.
+    pub fn display_uri(&self) -> &str {
+        self.local_uri.as_deref().unwrap_or(&self.uri)
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Store {
+    memos: HashMap<String, MemoEntity>,
+    resources: HashMap<String, ResourceEntity>,
+}
+
+static STORE: Mutex<Option<Store>> = Mutex::new(None);
+static REVISION: AtomicU64 = AtomicU64::new(0);
+static DIRTY: AtomicBool = AtomicBool::new(false);
+static HELD: AtomicBool = AtomicBool::new(false);
+static SAVER: OnceLock<std::sync::mpsc::Sender<()>> = OnceLock::new();
+
+fn path() -> PathBuf {
+    gtk::glib::user_data_dir().join("memoctrl").join("memos.json")
+}
+
+fn with<T>(f: impl FnOnce(&mut Store) -> T) -> T {
+    let mut g = STORE.lock().unwrap();
+    if g.is_none() {
+        *g = Some(std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    }
+    f(g.as_mut().unwrap())
+}
+
+/// Goes up after every write, so lists that show memos reload.
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::SeqCst)
+}
+
+fn changed(announce: bool) {
+    DIRTY.store(true, Ordering::SeqCst);
+    REVISION.fetch_add(1, Ordering::SeqCst);
+    let saver = SAVER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        std::thread::Builder::new()
+            .name("memoctrl-save".into())
+            .spawn(move || {
+                while rx.recv().is_ok() {
+                    // Changes that come in a burst (a sync, autosave) are written once.
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    while rx.try_recv().is_ok() {}
+                    flush();
+                }
+            })
+            .expect("save thread");
+        tx
+    });
+    let _ = saver.send(());
+    if announce && !HELD.load(Ordering::SeqCst) {
+        announce_now();
+    }
+}
+
+fn announce_now() {
+    crate::events::send(crate::events::Event::Db);
+}
+
+/// Writes the memos to disk now, if anything changed.
+pub fn flush() {
+    if !DIRTY.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let bytes = {
+        let g = STORE.lock().unwrap();
+        match g.as_ref() {
+            Some(s) => serde_json::to_vec(s).unwrap_or_default(),
+            None => return,
+        }
+    };
+    let p = path();
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tmp = p.with_extension("tmp");
+    if std::fs::write(&tmp, &bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, &p);
+    } else {
+        DIRTY.store(true, Ordering::SeqCst);
+    }
+}
+
+/// While a sync merges many memos, the lists aren't reloaded for each one ([release] reloads them once).
+pub fn hold() {
+    HELD.store(true, Ordering::SeqCst);
+}
+
+pub fn release() {
+    HELD.store(false, Ordering::SeqCst);
+    announce_now();
+}
+
+fn sorted_timeline(mut v: Vec<MemoEntity>) -> Vec<MemoEntity> {
+    v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.date.cmp(&a.date)));
+    v
+}
+
+/// The timeline: not archived, not deleted, pinned first, newest first.
+pub fn all_memos(account: &str) -> Vec<MemoEntity> {
+    sorted_timeline(with(|s| s.memos.values().filter(|m| m.account_key == account && !m.archived && !m.is_deleted).cloned().collect()))
+}
+
+pub fn archived_memos(account: &str) -> Vec<MemoEntity> {
+    let mut v: Vec<MemoEntity> = with(|s| s.memos.values().filter(|m| m.account_key == account && m.archived && !m.is_deleted).cloned().collect());
+    v.sort_by(|a, b| b.date.cmp(&a.date));
+    v
+}
+
+pub fn all_for_sync(account: &str) -> Vec<MemoEntity> {
+    with(|s| s.memos.values().filter(|m| m.account_key == account).cloned().collect())
+}
+
+pub fn count_unsynced(account: &str) -> usize {
+    with(|s| s.memos.values().filter(|m| m.account_key == account && m.needs_sync).count())
+}
+
+pub fn get_memo(id: &str, account: &str) -> Option<MemoEntity> {
+    with(|s| s.memos.get(id).filter(|m| m.account_key == account).cloned())
+}
+
+pub fn get_memo_by_remote(remote_id: &str, account: &str) -> Option<MemoEntity> {
+    with(|s| s.memos.values().find(|m| m.account_key == account && m.remote_id.as_deref() == Some(remote_id)).cloned())
+}
+
+pub fn insert_memo(memo: &MemoEntity) {
+    with(|s| {
+        let mut m = memo.clone();
+        m.resources.clear();
+        s.memos.insert(m.identifier.clone(), m);
+    });
+    changed(true);
+}
+
+/// Writes [memo] only if its stored row still has [expected] as lastModified (nothing wrote it since
+/// the caller read it). False, and nothing written, otherwise or when the row is gone.
+pub fn insert_memo_if_unchanged(memo: &MemoEntity, expected: i64) -> bool {
+    let ok = with(|s| match s.memos.get_mut(&memo.identifier) {
+        Some(cur) if cur.account_key == memo.account_key && cur.last_modified == expected => {
+            let mut m = memo.clone();
+            m.resources.clear();
+            *cur = m;
+            true
+        }
+        _ => false,
+    });
+    if ok {
+        changed(true);
+    }
+    ok
+}
+
+/// Removes a memo and its attachments' rows.
+pub fn delete_memo(id: &str) {
+    with(|s| {
+        s.memos.remove(id);
+        s.resources.retain(|_, r| r.memo_id.as_deref() != Some(id));
+    });
+    changed(true);
+}
+
+/// Gives every memo and attachment of [from] to [to] as new, not yet uploaded ones. [move_file] copies
+/// an attachment's file and returns the copy's address. Returns how many memos moved.
+pub fn move_account(from: &str, to: &str, move_file: impl Fn(&str) -> String) -> usize {
+    let (memos, resources) = with(|s| {
+        (
+            s.memos.values().filter(|m| m.account_key == from).cloned().collect::<Vec<_>>(),
+            s.resources.values().filter(|r| r.account_key == from).cloned().collect::<Vec<_>>(),
+        )
+    });
+    let deleted: std::collections::HashSet<String> = memos.iter().filter(|m| m.is_deleted).map(|m| m.identifier.clone()).collect();
+    let moved: Vec<ResourceEntity> = resources
+        .into_iter()
+        .filter(|r| r.memo_id.as_ref().map(|m| !deleted.contains(m)).unwrap_or(true))
+        .map(|r| {
+            let local = r.local_uri.as_deref().map(&move_file);
+            let uri = if Some(&r.uri) == r.local_uri.as_ref() && local.is_some() { local.clone().unwrap() } else { move_file(&r.uri) };
+            ResourceEntity { account_key: to.into(), remote_id: None, uri, local_uri: local, ..r }
+        })
+        .collect();
+    let count = with(|s| {
+        let mut n = 0;
+        for m in &memos {
+            if m.is_deleted {
+                s.memos.remove(&m.identifier);
+                s.resources.retain(|_, r| r.memo_id.as_deref() != Some(&m.identifier));
+                continue;
+            }
+            let mut c = m.clone();
+            c.account_key = to.into();
+            c.remote_id = None;
+            c.needs_sync = true;
+            c.last_synced_at = None;
+            s.memos.insert(c.identifier.clone(), c);
+            n += 1;
+        }
+        for r in &moved {
+            s.resources.insert(r.identifier.clone(), r.clone());
+        }
+        n
+    });
+    changed(true);
+    count
+}
+
+pub fn delete_account(account: &str) {
+    with(|s| {
+        s.resources.retain(|_, r| r.account_key != account);
+        s.memos.retain(|_, m| m.account_key != account);
+    });
+    changed(true);
+}
+
+pub fn memo_resources(memo_id: &str, account: &str) -> Vec<ResourceEntity> {
+    let mut v: Vec<ResourceEntity> = with(|s| s.resources.values().filter(|r| r.account_key == account && r.memo_id.as_deref() == Some(memo_id)).cloned().collect());
+    v.sort_by_key(|r| r.date);
+    v
+}
+
+pub fn resources_by_memo(account: &str) -> HashMap<String, Vec<ResourceEntity>> {
+    let mut out: HashMap<String, Vec<ResourceEntity>> = HashMap::new();
+    with(|s| {
+        for r in s.resources.values().filter(|r| r.account_key == account) {
+            if let Some(m) = &r.memo_id {
+                out.entry(m.clone()).or_default().push(r.clone());
+            }
+        }
+    });
+    for v in out.values_mut() {
+        v.sort_by_key(|r| r.date);
+    }
+    out
+}
+
+pub fn all_resources(account: &str) -> Vec<ResourceEntity> {
+    let mut v: Vec<ResourceEntity> = with(|s| s.resources.values().filter(|r| r.account_key == account).cloned().collect());
+    v.sort_by(|a, b| b.date.cmp(&a.date));
+    v
+}
+
+pub fn get_resource(id: &str, account: &str) -> Option<ResourceEntity> {
+    with(|s| s.resources.get(id).filter(|r| r.account_key == account).cloned())
+}
+
+pub fn insert_resource(r: &ResourceEntity) {
+    with(|s| {
+        s.resources.insert(r.identifier.clone(), r.clone());
+    });
+    changed(true);
+}
+
+/// Links an attachment to a memo, keeping server details stored since the editor read it.
+pub fn attach_resource(r: &ResourceEntity, memo_id: &str, account: &str) {
+    let mut cur = get_resource(&r.identifier, account).unwrap_or_else(|| r.clone());
+    cur.account_key = account.into();
+    cur.memo_id = Some(memo_id.into());
+    insert_resource(&cur);
+}
+
+/// Records that an attachment reached the server. None when it was removed while uploading.
+pub fn record_upload(id: &str, account: &str, remote_id: &str, uri: &str) -> Option<ResourceEntity> {
+    let mut cur = get_resource(id, account)?;
+    cur.local_uri = cur.local_uri.clone().or(Some(cur.uri.clone()));
+    cur.remote_id = Some(remote_id.into());
+    cur.uri = uri.into();
+    insert_resource(&cur);
+    Some(cur)
+}
+
+pub fn delete_resource(id: &str) {
+    with(|s| {
+        s.resources.remove(id);
+    });
+    changed(true);
+}
+
+/// Runs [f] with every write in it seen as one change (the lists reload once).
+pub fn batch<T>(f: impl FnOnce() -> T) -> T {
+    let was = HELD.swap(true, Ordering::SeqCst);
+    let r = f();
+    if !was {
+        release();
+    }
+    r
+}

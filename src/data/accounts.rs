@@ -1,0 +1,729 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Saved Memos accounts and the active one (SessionManager.kt). Account details are plain JSON in
+//! ~/.config/memoctrl; access tokens live in the keyring (oo7), and with the app lock on they are also
+//! sealed with the lock's key (see [`crate::data::lock`]).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+
+use serde::{Deserialize, Serialize};
+
+use crate::api::{self, ApiError, Remote, User, Visibility};
+use crate::data::{db, files, lock, prefs, repo::Repo};
+use crate::i18n::{f, t};
+
+/// Which generation of the Memos API a server speaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServerApi {
+    V0,
+    V1,
+    /// No server at all: "Use without a server".
+    #[serde(rename = "LOCAL")]
+    Local,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Account {
+    /// Server address without a trailing slash, e.g. "https://memos.example.com".
+    pub host: String,
+    pub api: ServerApi,
+    /// "users/1" on newer servers, "1" on Memos 0.21.
+    pub remote_identifier: String,
+    pub username: String,
+    pub display_name: String,
+    /// Optional name you gave the account when signing in.
+    pub label: String,
+    pub start_date_epoch_second: i64,
+    pub default_visibility: Visibility,
+    pub avatar_url: Option<String>,
+    pub server_version: Option<String>,
+    /// Server versions newer than the app knows that you chose to sync with anyway.
+    pub accepted_versions: Vec<String>,
+    /// Set when the app made the token itself (password sign-in), so signing out can revoke it.
+    pub token_id: Option<String>,
+}
+
+impl Default for Account {
+    fn default() -> Self {
+        Account {
+            host: String::new(),
+            api: ServerApi::V1,
+            remote_identifier: String::new(),
+            username: String::new(),
+            display_name: String::new(),
+            label: String::new(),
+            start_date_epoch_second: 0,
+            default_visibility: Visibility::Private,
+            avatar_url: None,
+            server_version: None,
+            accepted_versions: vec![],
+            token_id: None,
+        }
+    }
+}
+
+impl Account {
+    pub fn key(&self) -> String {
+        format!("memos:{}:{}", self.host, self.remote_identifier)
+    }
+    pub fn is_local(&self) -> bool {
+        self.api == ServerApi::Local
+    }
+    pub fn server_name(&self) -> String {
+        if self.is_local() {
+            return t("On this phone").into();
+        }
+        reqwest::Url::parse(&self.host).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(self.host.clone())
+    }
+    pub fn is_encrypted(&self) -> bool {
+        self.is_local() || self.host.to_lowercase().starts_with("https://")
+    }
+    pub fn title(&self) -> String {
+        for s in [&self.label, &self.display_name, &self.username] {
+            if !s.trim().is_empty() {
+                return s.trim().to_string();
+            }
+        }
+        self.server_name()
+    }
+    pub fn to_user(&self) -> User {
+        User {
+            identifier: self.remote_identifier.clone(),
+            name: if self.display_name.trim().is_empty() { self.username.clone() } else { self.display_name.clone() },
+            start_date: if self.start_date_epoch_second > 0 { self.start_date_epoch_second * 1000 } else { crate::util::now_ms() },
+            default_visibility: self.default_visibility,
+            avatar_url: self.avatar_url.clone(),
+        }
+    }
+}
+
+/// The signed-in account, with its token (in memory only) and its memos.
+pub struct Session {
+    pub account: Account,
+    pub token: String,
+    pub repo: Arc<Repo>,
+}
+
+impl Session {
+    pub fn remote(&self) -> &Remote {
+        &self.repo.remote
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Stored {
+    accounts: Vec<Account>,
+    active: Option<String>,
+}
+
+static STORE: RwLock<Option<Stored>> = RwLock::new(None);
+static ACTIVE: RwLock<Option<Arc<Session>>> = RwLock::new(None);
+static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TOKENS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+static OP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn path() -> PathBuf {
+    gtk::glib::user_config_dir().join("memoctrl").join("accounts.json")
+}
+
+fn with<T>(f: impl FnOnce(&mut Stored) -> T) -> T {
+    let mut g = STORE.write().unwrap();
+    if g.is_none() {
+        *g = Some(std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    }
+    f(g.as_mut().unwrap())
+}
+
+fn persist(list: Vec<Account>, active: Option<String>) {
+    with(|s| {
+        s.accounts = list;
+        s.active = active;
+        let p = path();
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(j) = serde_json::to_vec_pretty(s) {
+            let tmp = p.with_extension("tmp");
+            if std::fs::write(&tmp, j).is_ok() {
+                let _ = std::fs::rename(tmp, p);
+            }
+        }
+    });
+    crate::events::send(crate::events::Event::Session);
+}
+
+pub fn accounts() -> Vec<Account> {
+    with(|s| s.accounts.clone())
+}
+
+fn active_key() -> Option<String> {
+    with(|s| s.active.clone())
+}
+
+/// The signed-in session (None while locked, or when there's no account).
+pub fn active() -> Option<Arc<Session>> {
+    ACTIVE.read().unwrap().clone()
+}
+
+/// Whether the saved accounts have been opened (false while the app lock keeps the logins sealed).
+pub fn ready() -> bool {
+    READY.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn set_active(s: Option<Arc<Session>>) {
+    if let Some(old) = ACTIVE.write().unwrap().take() {
+        old.repo.close();
+    }
+    *ACTIVE.write().unwrap() = s;
+    crate::events::send(crate::events::Event::Session);
+}
+
+// ---------- Tokens in the keyring ----------
+
+fn attrs(key: &str) -> HashMap<&'static str, String> {
+    HashMap::from([("application", "com.vknxworks.MemoCtrl".to_string()), ("kind", "token".to_string()), ("account", key.to_string())])
+}
+
+async fn keyring() -> Option<oo7::Keyring> {
+    let kr = oo7::Keyring::new().await.ok()?;
+    kr.unlock().await.ok();
+    Some(kr)
+}
+
+/// What's stored for an account: the token, or a sealed one ("vault1:…").
+async fn stored_token(key: &str) -> Option<String> {
+    let kr = keyring().await?;
+    let items = kr.search_items(&attrs(key)).await.ok()?;
+    String::from_utf8(items.first()?.secret().await.ok()?.to_vec()).ok()
+}
+
+async fn write_token(key: &str, value: &str) -> bool {
+    let Some(kr) = keyring().await else { return false };
+    kr.create_item("MemoCtrl access token", &attrs(key), value.as_bytes().to_vec(), true).await.is_ok()
+}
+
+async fn delete_token(key: &str) {
+    TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).remove(key);
+    if let Some(kr) = keyring().await {
+        let _ = kr.delete(&attrs(key)).await;
+    }
+}
+
+/// The token of [key], None while it's sealed by the app lock and the app is locked.
+async fn token_of(key: &str) -> Option<String> {
+    if let Some(t) = TOKENS.lock().unwrap().as_ref().and_then(|m| m.get(key).cloned()) {
+        return Some(t);
+    }
+    let stored = stored_token(key).await?;
+    let plain = if lock::is_sealed(&stored) { lock::open(&stored)? } else { stored };
+    TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key.to_string(), plain.clone());
+    Some(plain)
+}
+
+/// Saves a token: sealed with the app lock's key too when the lock is on.
+async fn store_token(key: &str, token: &str) -> Result<(), ApiError> {
+    let value = if lock::enabled() { lock::seal(token).ok_or_else(|| ApiError::api(t("Unlock MemoCtrl first.")))? } else { token.to_string() };
+    if !write_token(key, &value).await {
+        return Err(ApiError::Other(t("Couldn't save your login in the keyring.").into()));
+    }
+    TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key.to_string(), token.to_string());
+    Ok(())
+}
+
+/// Seals or unseals every saved token to match [seal] (only while unlocked).
+pub async fn apply_sealing(seal: bool) {
+    for a in accounts().into_iter().filter(|a| !a.is_local()) {
+        let key = a.key();
+        let Some(stored) = stored_token(&key).await else { continue };
+        let sealed = lock::is_sealed(&stored);
+        if sealed == seal {
+            continue;
+        }
+        let plain = if sealed {
+            match lock::open(&stored) {
+                Some(p) => p,
+                None => continue,
+            }
+        } else {
+            stored
+        };
+        let value = if seal { lock::seal(&plain) } else { Some(plain) };
+        if let Some(v) = value {
+            write_token(&key, &v).await;
+        }
+    }
+}
+
+// ---------- Opening and closing ----------
+
+fn client_for(api: ServerApi, host: &str, token: Option<String>, user_name: &str, version: Option<String>) -> Remote {
+    match api {
+        ServerApi::V0 => Remote::V0(api::v0::MemosV0::new(host, token)),
+        ServerApi::V1 => Remote::V1(Arc::new(api::v1::MemosV1::new(host, token, user_name, version))),
+        ServerApi::Local => Remote::Local,
+    }
+}
+
+async fn activate(acc: &Account, known_token: Option<String>) {
+    let token = if acc.is_local() { Some(String::new()) } else if known_token.is_some() { known_token } else { token_of(&acc.key()).await };
+    let Some(token) = token else {
+        set_active(None);
+        return;
+    };
+    if !acc.is_local() {
+        // Reconnects always use the saved address and scheme.
+        api::allow_cleartext(&acc.host);
+    }
+    let remote = client_for(acc.api, &acc.host, Some(token.clone()), &acc.remote_identifier, acc.server_version.clone());
+    let repo = Repo::new(remote, acc.key(), acc.to_user());
+    set_active(Some(Arc::new(Session { account: acc.clone(), token, repo })));
+}
+
+async fn activate_saved() {
+    let list = accounts();
+    let key = active_key();
+    let acc = list.iter().find(|a| Some(a.key()) == key).or(list.first()).cloned();
+    match acc {
+        Some(a) => activate(&a, None).await,
+        None => set_active(None),
+    }
+}
+
+/// At start: opens the saved account, unless the app lock keeps its login sealed until unlocking.
+pub async fn load() {
+    let _g = OP.lock().await;
+    if lock::enabled() && !lock::is_open() {
+        READY.store(false, std::sync::atomic::Ordering::SeqCst);
+        crate::events::send(crate::events::Event::Session);
+        return;
+    }
+    activate_saved().await;
+    READY.store(true, std::sync::atomic::Ordering::SeqCst);
+    crate::events::send(crate::events::Event::Session);
+}
+
+/// The app locked: forget the session and its token until the next unlock.
+pub fn on_locked() {
+    if !lock::enabled() {
+        return;
+    }
+    READY.store(false, std::sync::atomic::Ordering::SeqCst);
+    *TOKENS.lock().unwrap() = None;
+    set_active(None);
+}
+
+/// The app unlocked: decrypt the login and open the session again.
+pub async fn on_unlocked() {
+    let _g = OP.lock().await;
+    if lock::enabled() && lock::is_open() {
+        apply_sealing(true).await;
+    }
+    if active().is_none() {
+        activate_saved().await;
+    }
+    READY.store(true, std::sync::atomic::Ordering::SeqCst);
+    crate::events::send(crate::events::Event::Session);
+}
+
+/// "Forgot PIN?": deletes every account and what's kept for it on the phone. Tokens can't be revoked.
+pub async fn forget_all() {
+    let _g = OP.lock().await;
+    set_active(None);
+    let keys: Vec<String> = accounts().iter().map(|a| a.key()).collect();
+    persist(vec![], None);
+    for k in keys {
+        delete_token(&k).await;
+        db::delete_account(&k);
+        files::delete_account_files(&k);
+        prefs::clear_draft(&k);
+    }
+    *TOKENS.lock().unwrap() = None;
+    READY.store(true, std::sync::atomic::Ordering::SeqCst);
+    crate::events::send(crate::events::Event::Session);
+}
+
+// ---------- Signing in ----------
+
+/// How the user signs in: a username and password (the app then makes its own token), or a token.
+pub enum Credentials {
+    Password(String, String),
+    Token(String),
+}
+
+pub enum SignInError {
+    Failed(ApiError),
+    /// HTTPS couldn't be reached for an address typed without a scheme; the UI asks before using this http:// address.
+    HttpFallback(String),
+    /// The server runs a Memos version newer than the app was made for. The user can continue anyway.
+    Newer(String),
+}
+
+impl From<ApiError> for SignInError {
+    fn from(e: ApiError) -> Self {
+        SignInError::Failed(e)
+    }
+}
+
+pub fn supported_text() -> &'static str {
+    t("Memos 0.21 and Memos 0.27 to 0.31")
+}
+
+#[derive(PartialEq)]
+pub enum Verdict {
+    Supported,
+    TooOld,
+    Newer,
+}
+
+/// "v0.31.0" or "26.10-rc.1" to [0, 31, 0] / [26, 10, 0]; None when it isn't a version.
+pub fn parse_version(v: &str) -> Option<[i64; 3]> {
+    let parts: Vec<&str> = v.trim().trim_start_matches('v').split(['.', '-', '+']).take(3).collect();
+    let mut out = [0i64; 3];
+    for (i, p) in parts.iter().enumerate() {
+        out[i] = p.parse().ok()?;
+    }
+    Some(out)
+}
+
+pub fn verdict(api: ServerApi, version: &str) -> Verdict {
+    if version.trim().is_empty() {
+        return Verdict::TooOld;
+    }
+    let v = parse_version(version);
+    match api {
+        ServerApi::V0 => match v {
+            Some(v) if v < [0, 21, 0] => Verdict::TooOld,
+            _ => Verdict::Supported,
+        },
+        ServerApi::V1 => match v {
+            None => Verdict::Newer,
+            Some(v) if v < [0, 27, 0] => Verdict::TooOld,
+            Some(v) if v > [0, 31, 0] => Verdict::Newer,
+            _ => Verdict::Supported,
+        },
+        ServerApi::Local => Verdict::Supported,
+    }
+}
+
+/// Which Memos API and version the server at [host] runs.
+async fn detect(host: &str) -> Result<(ServerApi, String), ApiError> {
+    // Memos 0.21 answers on api/v1/status; newer servers don't have it.
+    match api::v0::MemosV0::new(host, None).server_version().await {
+        Ok(v) if !v.is_empty() => return Ok((ServerApi::V0, v)),
+        Err(e) if !matches!(e, ApiError::Api { .. }) => return Err(e),
+        _ => {}
+    }
+    api::v1::forget_routes(host);
+    let v = api::v1::MemosV1::new(host, None, "", None).server_version().await?;
+    if !v.is_empty() {
+        return Ok((ServerApi::V1, v));
+    }
+    Err(ApiError::api(t("This doesn't look like a Memos server.")))
+}
+
+fn normalize(address: &str) -> Result<(String, bool), ApiError> {
+    let raw = address.trim().trim_end_matches('/');
+    let lower = raw.to_lowercase();
+    let explicit = lower.starts_with("http://") || lower.starts_with("https://");
+    let url = if explicit { raw.to_string() } else { format!("https://{raw}") };
+    let parsed = reqwest::Url::parse(&url).map_err(|_| ApiError::api(t("That isn't a valid server address.")))?;
+    if parsed.host_str().map(|h| h.is_empty()).unwrap_or(true) {
+        return Err(ApiError::api(t("That isn't a valid server address.")));
+    }
+    Ok((parsed.to_string().trim_end_matches('/').to_string(), explicit))
+}
+
+fn device_name() -> String {
+    std::fs::read_to_string("/proc/device-tree/model").map(|s| s.trim_matches(char::from(0)).trim().to_string()).ok().filter(|s| !s.is_empty()).or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|s| s.trim().to_string())).unwrap_or_else(|| "Linux".into())
+}
+
+/// Checks the server and the login, then saves and switches to the account.
+pub async fn sign_in(address: &str, creds: Credentials, label: &str, allow_newer: bool) -> Result<Account, SignInError> {
+    let (host, explicit) = normalize(address)?;
+    // Only reached for an http:// address the user typed or confirmed.
+    api::allow_cleartext(&host);
+    let (server_api, version) = match detect(&host).await {
+        Ok(v) => v,
+        Err(e @ ApiError::Api { .. }) => return Err(e.into()),
+        Err(e @ ApiError::UnknownHost) => return Err(e.into()),
+        Err(ApiError::Tls(d)) => {
+            // TLS and certificate failures never lead to HTTP: something answered on the HTTPS port.
+            if explicit {
+                return Err(ApiError::Tls(d).into());
+            }
+            return Err(ApiError::api(f("Secure connection failed: {detail}. If your server only supports plain HTTP, type http:// in front of the address.", &[("detail", &if d.is_empty() { t("TLS error").to_string() } else { d })])).into());
+        }
+        Err(e) => {
+            if explicit {
+                return Err(e.into());
+            }
+            return Err(SignInError::HttpFallback(format!("http://{}", host.trim_start_matches("https://"))));
+        }
+    };
+    match verdict(server_api, &version) {
+        Verdict::TooOld => return Err(ApiError::api(f("This server runs Memos {version}. MemoCtrl works with {supported}.", &[("version", &if version.is_empty() { t("(unknown)").to_string() } else { version.clone() }), ("supported", &supported_text())])).into()),
+        Verdict::Newer if !allow_newer => return Err(SignInError::Newer(version)),
+        _ => {}
+    }
+    let mut token_id = None;
+    let token = match creds {
+        Credentials::Token(tk) => tk.trim().to_string(),
+        Credentials::Password(user, pw) => {
+            let desc = f("MemoCtrl on {maker} {model}", &[("maker", &device_name()), ("model", &"(Linux)")]);
+            match client_for(server_api, &host, None, "", None).create_token_with_password(user.trim(), &pw, desc.trim()).await {
+                Ok(issued) => {
+                    token_id = issued.id;
+                    issued.token
+                }
+                Err(e) if e.is_unauthorized() => {
+                    let msg = match &e {
+                        ApiError::Api { message, generic: false, .. } if !message.trim().is_empty() => message.clone(),
+                        _ => t("Wrong username or password.").to_string(),
+                    };
+                    return Err(ApiError::Api { message: msg, status: e.status(), generic: false }.into());
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    };
+    let built: Result<Account, ApiError> = async {
+        match server_api {
+            ServerApi::V1 => {
+                let me = api::v1::MemosV1::new(&host, Some(token.clone()), "", None).me().await?;
+                let user = api::v1::MemosV1::new(&host, Some(token.clone()), &me.name, None).current_user().await?;
+                Ok(Account {
+                    host: host.clone(),
+                    api: server_api,
+                    remote_identifier: me.name.clone(),
+                    username: me.username.clone(),
+                    display_name: user.name,
+                    label: label.trim().into(),
+                    start_date_epoch_second: me.create_time.as_deref().and_then(crate::util::parse_rfc3339).map(|m| m / 1000).unwrap_or(0),
+                    default_visibility: user.default_visibility,
+                    avatar_url: me.avatar_url.clone(),
+                    server_version: Some(version.clone()),
+                    accepted_versions: if allow_newer { vec![version.clone()] } else { vec![] },
+                    token_id: token_id.clone(),
+                })
+            }
+            ServerApi::V0 => {
+                let me = api::v0::MemosV0::new(&host, Some(token.clone())).me().await?;
+                Ok(Account {
+                    host: host.clone(),
+                    api: server_api,
+                    remote_identifier: me.id.to_string(),
+                    username: me.username.clone().or(me.name.clone()).unwrap_or_default(),
+                    display_name: me.nickname.clone().or(me.name.clone()).unwrap_or_default(),
+                    label: label.trim().into(),
+                    start_date_epoch_second: me.created_ts,
+                    default_visibility: me.default_visibility(),
+                    avatar_url: me.avatar_url.clone(),
+                    server_version: Some(version.clone()),
+                    accepted_versions: vec![],
+                    token_id: token_id.clone(),
+                })
+            }
+            ServerApi::Local => Err(ApiError::api(t("This doesn't look like a Memos server."))),
+        }
+    }
+    .await;
+    let account = match built {
+        Ok(a) => a,
+        Err(e) if e.is_unauthorized() => return Err(ApiError::Api { message: t("The server didn't accept this access token.").into(), status: e.status(), generic: false }.into()),
+        Err(e) => return Err(e.into()),
+    };
+    let _g = OP.lock().await;
+    store_token(&account.key(), &token).await?;
+    let existing = accounts().into_iter().find(|a| a.key() == account.key());
+    let mut merged = account.clone();
+    let mut accepted = existing.map(|e| e.accepted_versions).unwrap_or_default();
+    for v in account.accepted_versions {
+        if !accepted.contains(&v) {
+            accepted.push(v);
+        }
+    }
+    merged.accepted_versions = accepted;
+    let mut list: Vec<Account> = accounts().into_iter().filter(|a| a.key() != merged.key()).collect();
+    list.push(merged.clone());
+    persist(list, Some(merged.key()));
+    activate(&merged, Some(token)).await;
+    READY.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(merged)
+}
+
+/// "Use without a server": switches to the local-only account, making it the first time.
+pub async fn use_without_server() -> Account {
+    let _g = OP.lock().await;
+    if let Some(existing) = accounts().into_iter().find(|a| a.is_local()) {
+        persist(accounts(), Some(existing.key()));
+        activate(&existing, None).await;
+        READY.store(true, std::sync::atomic::Ordering::SeqCst);
+        return existing;
+    }
+    let account = Account {
+        host: api::LOCAL_HOST.into(),
+        api: ServerApi::Local,
+        remote_identifier: crate::util::uuid(),
+        display_name: t("On this phone").into(),
+        start_date_epoch_second: crate::util::now_ms() / 1000,
+        ..Default::default()
+    };
+    let mut list = accounts();
+    list.push(account.clone());
+    persist(list, Some(account.key()));
+    activate(&account, None).await;
+    READY.store(true, std::sync::atomic::Ordering::SeqCst);
+    account
+}
+
+/// "Move memos to a server": every memo of the local-only account becomes a new memo of [target]
+/// waiting to be uploaded; the local-only account goes. Returns how many memos moved.
+pub async fn move_local_memos(local_key: &str, target_key: &str) -> usize {
+    let _g = OP.lock().await;
+    let list = accounts();
+    let Some(local) = list.iter().find(|a| a.key() == local_key && a.is_local()).cloned() else { return 0 };
+    let Some(target) = list.iter().find(|a| a.key() == target_key && !a.is_local()).cloned() else { return 0 };
+    let was_active = active().map(|s| s.account.key() == local.key()).unwrap_or(false);
+    if was_active {
+        set_active(None);
+    }
+    let tk = target.key();
+    let moved = db::move_account(&local.key(), &tk, |u| files::copy_to_account(u, &tk));
+    // An unposted memo goes along as the server account's draft, unless that one has a draft already.
+    let d = prefs::draft(&local.key());
+    if (!d.content.is_empty() || d.location.is_some()) && prefs::draft(&tk).content.is_empty() {
+        prefs::save_draft(&tk, &d);
+    }
+    prefs::clear_draft(&local.key());
+    let still: Vec<String> = db::all_resources(&tk).into_iter().flat_map(|r| [Some(r.uri), r.local_uri]).flatten().collect();
+    files::delete_account_files_except(&local.key(), &still);
+    persist(accounts().into_iter().filter(|a| a.key() != local.key()).collect(), Some(tk.clone()));
+    activate(&target, None).await;
+    moved
+}
+
+pub async fn switch_to(key: &str) {
+    let _g = OP.lock().await;
+    let Some(acc) = accounts().into_iter().find(|a| a.key() == key) else { return };
+    persist(accounts(), Some(key.into()));
+    activate(&acc, None).await;
+}
+
+/// Signs out of [key] and deletes everything kept on the phone for it. A token the app made at
+/// password sign-in is revoked on the server too (when it can be reached).
+pub async fn sign_out(key: &str) {
+    let _g = OP.lock().await;
+    if let Some(acc) = accounts().into_iter().find(|a| a.key() == key) {
+        if let (Some(id), Some(tok)) = (acc.token_id.clone(), token_of(key).await) {
+            let c = client_for(acc.api, &acc.host, Some(tok), &acc.remote_identifier, acc.server_version.clone());
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), c.revoke_token(&id)).await;
+        }
+    }
+    let remaining: Vec<Account> = accounts().into_iter().filter(|a| a.key() != key).collect();
+    let was_active = active().map(|s| s.account.key() == key).unwrap_or(false);
+    let next = if was_active { remaining.first().cloned() } else { active().map(|s| s.account.clone()) };
+    if was_active {
+        set_active(None);
+    }
+    persist(remaining, next.as_ref().map(|a| a.key()));
+    if was_active {
+        if let Some(n) = &next {
+            activate(n, None).await;
+        }
+    }
+    delete_token(key).await;
+    db::delete_account(key);
+    files::delete_account_files(key);
+    prefs::clear_draft(key);
+}
+
+fn replace_account(updated: Account) {
+    let list: Vec<Account> = accounts().into_iter().map(|a| if a.key() == updated.key() { updated.clone() } else { a }).collect();
+    persist(list, active_key());
+    let cur = active();
+    if let Some(s) = cur {
+        if s.account.key() == updated.key() && s.account != updated {
+            *ACTIVE.write().unwrap() = Some(Arc::new(Session { account: updated, token: s.token.clone(), repo: s.repo.clone() }));
+            crate::events::send(crate::events::Event::Session);
+        }
+    }
+}
+
+/// Remembers that the user chose to sync with a server version newer than the app knows.
+pub fn accept_version(version: &str) {
+    if let Some(s) = active() {
+        let mut a = s.account.clone();
+        if !a.accepted_versions.iter().any(|v| v == version) {
+            a.accepted_versions.push(version.into());
+        }
+        replace_account(a);
+    }
+}
+
+/// Keeps the saved account's name, default visibility and picture in step with the server.
+pub fn on_user_synced(key: &str, user: &User) {
+    let Some(acc) = accounts().into_iter().find(|a| a.key() == key) else { return };
+    let mut u = acc.clone();
+    u.display_name = user.name.clone();
+    u.default_visibility = user.default_visibility;
+    u.avatar_url = user.avatar_url.clone();
+    u.start_date_epoch_second = user.start_date / 1000;
+    if u != acc {
+        replace_account(u);
+    }
+}
+
+/// What the version check before a sync decided.
+pub enum SyncCheck {
+    Allowed,
+    /// No sync. The message is None for automatic syncs, which stay quiet.
+    Blocked(Option<String>),
+    NeedsConfirmation(String, String),
+}
+
+/// Whether syncing is safe with the server's current version. Automatic syncs never ask.
+pub async fn check_sync(automatic: bool, allow_version: Option<&str>) -> SyncCheck {
+    let Some(s) = active() else { return SyncCheck::Blocked(None) };
+    if s.account.is_local() {
+        return SyncCheck::Allowed;
+    }
+    let version = match s.remote().server_version().await {
+        Ok(v) => v,
+        Err(_) => return if automatic { SyncCheck::Blocked(None) } else { SyncCheck::Allowed },
+    };
+    if Some(&version) != s.account.server_version.as_ref() {
+        let mut a = s.account.clone();
+        a.server_version = Some(version.clone());
+        replace_account(a);
+    }
+    match verdict(s.account.api, &version) {
+        Verdict::Supported => SyncCheck::Allowed,
+        Verdict::TooOld => SyncCheck::Blocked((!automatic).then(|| f("This server runs Memos {version}. MemoCtrl works with {supported}.", &[("version", &version), ("supported", &supported_text())]))),
+        Verdict::Newer => {
+            if s.account.accepted_versions.contains(&version) || Some(version.as_str()) == allow_version {
+                SyncCheck::Allowed
+            } else if automatic {
+                SyncCheck::Blocked(None)
+            } else {
+                let msg = f("Your server runs Memos {version}, newer than MemoCtrl was made for ({supported}). Syncing anyway could mix up changes that haven't synced yet. Check the release notes first.", &[("version", &version), ("supported", &supported_text())]);
+                SyncCheck::NeedsConfirmation(version, msg)
+            }
+        }
+    }
+}
+
+/// A quiet sync (start-up, coming back to the app, live updates, background). Errors go to the sync status.
+pub fn sync_in_background() {
+    let Some(s) = active() else { return };
+    if s.account.is_local() {
+        return;
+    }
+    crate::rt::rt().spawn(async move {
+        if matches!(check_sync(true, None).await, SyncCheck::Allowed) {
+            let _ = s.repo.sync().await;
+        }
+    });
+}

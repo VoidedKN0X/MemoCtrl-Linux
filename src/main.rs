@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! MemoCtrl for Linux phones: notes on your self-hosted Memos server, on GTK4/libadwaita.
+
+mod api;
+mod bg;
+mod data;
+mod events;
+mod i18n;
+mod rt;
+mod theme;
+mod ui;
+mod util;
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+
+pub const APP_ID: &str = "com.vknxworks.MemoCtrl";
+
+fn main() -> glib::ExitCode {
+    let _ = rt::rt();
+    gio::resources_register_include!("memoctrl.gresource").expect("bundled resources");
+    let _ = gst::init();
+    let app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
+    app.connect_startup(|app| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::IconTheme::for_display(&display).add_resource_path("/com/vknxworks/MemoCtrl/icons");
+        }
+        let p = data::prefs::load();
+        theme::init("/com/vknxworks/MemoCtrl", &p.theme);
+        theme::set_options(p.system_accent, p.reduce_transparency);
+        let quit = gio::SimpleAction::new("quit", None);
+        let a = app.clone();
+        quit.connect_activate(move |_, _| a.quit());
+        app.add_action(&quit);
+        let show = gio::SimpleAction::new("show", None);
+        let a = app.clone();
+        show.connect_activate(move |_, _| activate(&a, true, None));
+        app.add_action(&show);
+        rt::rt().spawn(async {
+            data::files::clean_cache();
+            data::certs::load().await;
+            data::accounts::load().await;
+        });
+        bg::start(app);
+    });
+    app.connect_shutdown(|_| data::db::flush());
+    // The .desktop action (Android's "New memo" shortcut) and files or text shared with MemoCtrl.
+    app.connect_command_line(|app, cl| {
+        let args: Vec<String> = cl.arguments().iter().skip(1).map(|a| a.to_string_lossy().to_string()).collect();
+        let background = args.iter().any(|a| a == "--background");
+        let mut pending = None;
+        if args.iter().any(|a| a == "--new-memo") {
+            pending = Some(ui::window::Pending::NewMemo);
+        }
+        let mut text = String::new();
+        let mut files = vec![];
+        let mut i = 0;
+        while i < args.len() {
+            let a = &args[i];
+            if a == "--share-text" {
+                if let Some(t) = args.get(i + 1) {
+                    text = t.clone();
+                }
+                i += 2;
+                continue;
+            }
+            if !a.starts_with("--") {
+                let f = if a.starts_with("file://") { gio::File::for_uri(a) } else { cl.create_file_for_arg(a) };
+                if let Some(p) = f.path().filter(|p| p.is_file()) {
+                    files.push(p);
+                }
+            }
+            i += 1;
+        }
+        if !text.is_empty() || !files.is_empty() {
+            pending = Some(ui::window::Pending::Share { text, files });
+        }
+        activate(app, !background, pending);
+        glib::ExitCode::SUCCESS
+    });
+    let args: Vec<String> = std::env::args().collect();
+    app.run_with_args(&args)
+}
+
+fn activate(app: &adw::Application, show: bool, pending: Option<ui::window::Pending>) {
+    if let Some(w) = ui::window::Window::current() {
+        if show {
+            w.present();
+        }
+        if let Some(p) = pending {
+            w.open(p);
+        }
+        return;
+    }
+    if !show {
+        // Background only: no window until MemoCtrl is opened.
+        return;
+    }
+    let win = ui::window::Window::new(app);
+    win.present();
+    win.start();
+    if let Some(p) = pending {
+        win.open(p);
+    }
+}

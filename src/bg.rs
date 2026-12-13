@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! MemoCtrl's own background work (BackgroundSync.kt, LiveUpdates.kt), while it runs, also with the
+//! window closed (started at login with --background while background sync is on):
+//!
+//! - background sync every 15 or 30 minutes, every hour or every 6 hours, optionally only on a network
+//!   that isn't metered or while charging, with an optional "Background sync failed" notification;
+//! - live updates: while the window is open and unlocked, it stays connected to the server's event
+//!   stream (Memos 0.27 and newer) and syncs as soon as something changes there.
+
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Mutex;
+
+use gtk::prelude::*;
+use gtk::{gio, glib};
+
+use crate::data::{accounts, lock, prefs};
+use crate::i18n::t;
+use crate::rt;
+
+thread_local! {
+    static APP: RefCell<Option<adw::Application>> = const { RefCell::new(None) };
+    static HOLD: RefCell<Option<gio::ApplicationHoldGuard>> = const { RefCell::new(None) };
+    static RUNNING: Cell<bool> = const { Cell::new(false) };
+}
+
+static LAST_BG_SYNC: AtomicI64 = AtomicI64::new(0);
+const NOTICE: &str = "sync-failed";
+
+/// Keeps the app running with the window closed while background sync is on.
+pub fn settings_changed() {
+    let want = prefs::load().sync_interval > 0;
+    APP.with(|a| {
+        let Some(app) = a.borrow().clone() else { return };
+        HOLD.with(|h| {
+            let mut h = h.borrow_mut();
+            if want && h.is_none() {
+                *h = Some(app.hold());
+            } else if !want {
+                *h = None;
+            }
+        });
+    });
+    live_refresh();
+}
+
+pub fn wanted() -> bool {
+    prefs::load().sync_interval > 0
+}
+
+pub fn start(app: &adw::Application) {
+    APP.with(|a| a.replace(Some(app.clone())));
+    settings_changed();
+    LAST_BG_SYNC.store(crate::util::now_ms(), Ordering::SeqCst);
+    glib::timeout_add_seconds_local(60, || {
+        tick();
+        glib::ControlFlow::Continue
+    });
+}
+
+fn tick() {
+    let p = prefs::load();
+    if p.sync_interval == 0 || RUNNING.with(|r| r.get()) {
+        return;
+    }
+    let due = LAST_BG_SYNC.load(Ordering::SeqCst) + p.sync_interval as i64 * 60_000;
+    if crate::util::now_ms() < due - 15_000 {
+        return;
+    }
+    // Locked: the login stays encrypted until you unlock, so there's nothing to sign in with.
+    if lock::enabled() && !lock::is_open() {
+        return;
+    }
+    let Some(session) = accounts::active() else { return };
+    if session.account.is_local() {
+        return;
+    }
+    let monitor = gio::NetworkMonitor::default();
+    if !monitor.is_network_available() || (p.sync_wifi_only && monitor.is_network_metered()) {
+        return;
+    }
+    RUNNING.with(|r| r.set(true));
+    rt::spawn_local(async move {
+        if p.sync_charging && on_battery().await {
+            RUNNING.with(|r| r.set(false));
+            return;
+        }
+        LAST_BG_SYNC.store(crate::util::now_ms(), Ordering::SeqCst);
+        let ok = rt::run(async move {
+            match accounts::check_sync(true, None).await {
+                accounts::SyncCheck::Allowed => session.repo.sync().await.is_ok(),
+                _ => true,
+            }
+        })
+        .await;
+        if ok {
+            withdraw(NOTICE);
+        } else if prefs::load().sync_failure_notice {
+            notify_failure();
+        }
+        RUNNING.with(|r| r.set(false));
+    });
+}
+
+/// Whether the phone runs on its battery (UPower); false when that can't be read.
+async fn on_battery() -> bool {
+    let Ok(conn) = gio::bus_get_future(gio::BusType::System).await else { return false };
+    let r = conn
+        .call_future(Some("org.freedesktop.UPower"), "/org/freedesktop/UPower", "org.freedesktop.DBus.Properties", "Get", Some(&("org.freedesktop.UPower", "OnBattery").to_variant()), None, gio::DBusCallFlags::NONE, 3000)
+        .await;
+    r.ok().and_then(|v| v.child_value(0).as_variant()).and_then(|v| v.get::<bool>()).unwrap_or(false)
+}
+
+/// "Background sync failed": no memo text, account or server name, so it's fine on the lock screen.
+fn notify_failure() {
+    APP.with(|a| {
+        if let Some(app) = a.borrow().as_ref() {
+            let n = gio::Notification::new(t("Background sync failed"));
+            n.set_body(Some(t("Open MemoCtrl to see why and sync again.")));
+            n.set_icon(&gio::ThemedIcon::new("com.vknxworks.MemoCtrl"));
+            n.set_priority(gio::NotificationPriority::Low);
+            n.set_default_action("app.show");
+            app.send_notification(Some(NOTICE), &n);
+        }
+    });
+}
+
+pub fn withdraw(key: &str) {
+    APP.with(|a| {
+        if let Some(app) = a.borrow().as_ref() {
+            app.withdraw_notification(key);
+        }
+    });
+}
+
+/// After a sync the user started worked: the failure notice goes.
+pub fn clear_failure() {
+    withdraw(NOTICE);
+}
+
+// ---------- Live updates ----------
+
+static FOREGROUND: AtomicBool = AtomicBool::new(false);
+static LIVE: Mutex<Option<(String, tokio::task::JoinHandle<()>)>> = Mutex::new(None);
+static CONNECTED: AtomicBool = AtomicBool::new(false);
+
+/// The window came to the front or went away.
+pub fn set_foreground(on: bool) {
+    FOREGROUND.store(on, Ordering::SeqCst);
+    live_refresh();
+}
+
+pub fn live_connected() -> bool {
+    CONNECTED.load(Ordering::SeqCst)
+}
+
+/// Opens or closes the event stream to match the session, the setting and whether the window is in front.
+pub fn live_refresh() {
+    let session = accounts::active();
+    let want = FOREGROUND.load(Ordering::SeqCst) && prefs::load().live_updates && !lock::is_locked();
+    let target = session.filter(|s| want && s.remote().supports_social());
+    let mut g = LIVE.lock().unwrap();
+    let key = target.as_ref().map(|s| format!("{}#{:p}", s.account.key(), std::sync::Arc::as_ptr(&s.repo)));
+    if g.as_ref().map(|(k, _)| Some(k.clone())) == Some(key.clone()) || (g.is_none() && key.is_none()) {
+        return;
+    }
+    if let Some((_, h)) = g.take() {
+        h.abort();
+        CONNECTED.store(false, Ordering::SeqCst);
+    }
+    let (Some(s), Some(k)) = (target, key) else { return };
+    let h = rt::rt().spawn(async move {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        // Several events in a row (a memo with attachments, your own change coming back) become one sync.
+        let syncer = tokio::spawn(async move {
+            let mut rx = rx;
+            while rx.recv().await.is_some() {
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                while rx.try_recv().is_ok() {}
+                accounts::sync_in_background();
+            }
+        });
+        let mut wait = 10u64;
+        loop {
+            let tx2 = tx.clone();
+            let r = s
+                .remote()
+                .watch_changes(
+                    || {
+                        CONNECTED.store(true, Ordering::SeqCst);
+                    },
+                    move || {
+                        crate::events::send(crate::events::Event::Live);
+                        let _ = tx2.send(());
+                    },
+                )
+                .await;
+            if CONNECTED.swap(false, Ordering::SeqCst) {
+                wait = 10;
+            }
+            if let Err(e) = r {
+                // No event stream on this server (or behind this proxy): don't keep asking.
+                if matches!(e.status(), 404 | 405 | 501) || (e.status() == 0 && matches!(e, crate::api::ApiError::Api { .. })) {
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            wait = (wait * 2).min(300);
+        }
+        syncer.abort();
+    });
+    *g = Some((k, h));
+}

@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The window (MainActivity.kt, AppRoot.kt): navigation, toasts, what to show (loading, sign-in, the
+//! tabs), the app lock, and shares and shortcuts from outside.
+
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::glib;
+
+use crate::data::{accounts, lock};
+use crate::events::Event;
+use crate::rt;
+
+/// Something another app or a shortcut asked MemoCtrl to open.
+#[derive(Clone, Debug)]
+pub enum Pending {
+    NewMemo,
+    Share { text: String, files: Vec<PathBuf> },
+}
+
+type Listener = (Event, Box<dyn Fn() -> bool>);
+
+#[derive(Clone)]
+pub struct Window(Rc<Inner>);
+
+struct Inner {
+    win: adw::ApplicationWindow,
+    nav: adw::NavigationView,
+    toasts: adw::ToastOverlay,
+    listeners: RefCell<Vec<Listener>>,
+    /// What the main page was built for: (ready, active account key).
+    shown: RefCell<Option<(bool, Option<String>)>>,
+    pending: RefCell<Option<Pending>>,
+    /// The editor keeps what was typed when the app lock closes it.
+    before_lock: RefCell<Option<Rc<dyn Fn()>>>,
+    select_tab: RefCell<Option<Rc<dyn Fn(&str)>>>,
+    db_queued: Cell<bool>,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Option<Window>> = const { RefCell::new(None) };
+}
+
+impl Window {
+    pub fn new(app: &adw::Application) -> Self {
+        let nav = adw::NavigationView::new();
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&nav));
+        let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(294).content(&toasts).build();
+        win.connect_close_request(|w| {
+            crate::data::db::flush();
+            if crate::bg::wanted() {
+                // Background sync keeps running; the app locks.
+                if let Some(me) = Window::current() {
+                    me.run_before_lock();
+                }
+                lock::lock();
+                crate::bg::set_foreground(false);
+                w.set_visible(false);
+                glib::Propagation::Stop
+            } else {
+                CURRENT.with(|c| c.replace(None));
+                glib::Propagation::Proceed
+            }
+        });
+        win.connect_is_active_notify(|w| {
+            let Some(me) = Window::current() else { return };
+            if !w.is_active() {
+                lock::left_app();
+                crate::bg::set_foreground(false);
+                crate::data::db::flush();
+            } else {
+                if lock::needs_unlock() {
+                    me.show_lock();
+                    return;
+                }
+                crate::bg::set_foreground(true);
+                // A sync every time you come back to the app.
+                accounts::sync_in_background();
+            }
+        });
+        let this = Self(Rc::new(Inner {
+            win,
+            nav,
+            toasts,
+            listeners: RefCell::new(vec![]),
+            shown: RefCell::new(None),
+            pending: RefCell::new(None),
+            before_lock: RefCell::new(None),
+            select_tab: RefCell::new(None),
+            db_queued: Cell::new(false),
+        }));
+        CURRENT.with(|c| c.replace(Some(this.clone())));
+        this.listen_events();
+        this
+    }
+
+    pub fn current() -> Option<Window> {
+        CURRENT.with(|c| c.borrow().clone())
+    }
+    pub fn present(&self) {
+        self.0.win.present();
+    }
+    pub fn widget(&self) -> &adw::ApplicationWindow {
+        &self.0.win
+    }
+    pub fn nav(&self) -> &adw::NavigationView {
+        &self.0.nav
+    }
+    pub fn push(&self, p: &adw::NavigationPage) {
+        self.0.nav.push(p);
+    }
+    pub fn pop(&self) {
+        self.0.nav.pop();
+    }
+    pub fn toast(&self, t: &str) {
+        let toast = adw::Toast::new(&glib::markup_escape_text(t));
+        toast.set_timeout(4);
+        self.0.toasts.add_toast(toast);
+    }
+    pub fn set_before_lock(&self, f: Option<Rc<dyn Fn()>>) {
+        self.0.before_lock.replace(f);
+    }
+    fn run_before_lock(&self) {
+        let f = self.0.before_lock.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+    }
+    pub fn set_select_tab(&self, f: Rc<dyn Fn(&str)>) {
+        self.0.select_tab.replace(Some(f));
+    }
+    pub fn select_tab(&self, name: &str) {
+        let f = self.0.select_tab.borrow().clone();
+        if let Some(f) = f {
+            f(name);
+        }
+    }
+
+    // ---------- Changes ----------
+
+    /// [f] runs on every [event] while [w] is alive.
+    pub fn on(&self, event: Event, w: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
+        let weak = w.downgrade();
+        self.0.listeners.borrow_mut().push((
+            event,
+            Box::new(move || {
+                if weak.upgrade().is_none() {
+                    return false;
+                }
+                f();
+                true
+            }),
+        ));
+    }
+
+    fn dispatch(&self, e: Event) {
+        let list = std::mem::take(&mut *self.0.listeners.borrow_mut());
+        let mut kept = vec![];
+        for (ev, f) in list {
+            if ev != e || f() {
+                kept.push((ev, f));
+            }
+        }
+        let mut cur = self.0.listeners.borrow_mut();
+        kept.append(&mut cur);
+        *cur = kept;
+    }
+
+    fn listen_events(&self) {
+        let rx = crate::events::receiver();
+        let weak = Rc::downgrade(&self.0);
+        rt::spawn_local(async move {
+            while let Ok(e) = rx.recv().await {
+                let Some(inner) = weak.upgrade() else { break };
+                let me = Window(inner);
+                match e {
+                    Event::Db => {
+                        // Lists reload once for a burst of writes.
+                        if !me.0.db_queued.replace(true) {
+                            let me2 = me.clone();
+                            glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
+                                me2.0.db_queued.set(false);
+                                me2.dispatch(Event::Db);
+                            });
+                        }
+                    }
+                    Event::Session => {
+                        crate::bg::live_refresh();
+                        me.session_changed();
+                        me.dispatch(Event::Session);
+                    }
+                    other => me.dispatch(other),
+                }
+            }
+        });
+    }
+
+    // ---------- Pages ----------
+
+    pub fn start(&self) {
+        if lock::needs_unlock() {
+            lock::lock();
+        }
+        if lock::enabled() && lock::is_locked() {
+            self.show_lock();
+        } else {
+            self.show_main();
+        }
+        crate::bg::set_foreground(true);
+    }
+
+    fn state() -> (bool, Option<String>) {
+        (accounts::ready(), accounts::active().map(|s| s.account.key()))
+    }
+
+    fn session_changed(&self) {
+        if lock::is_locked() {
+            return;
+        }
+        if self.0.shown.borrow().as_ref() != Some(&Self::state()) {
+            self.show_main();
+        }
+    }
+
+    /// Loading, sign-in when there's no account, else the tabs.
+    pub fn show_main(&self) {
+        let state = Self::state();
+        self.0.shown.replace(Some(state.clone()));
+        self.0.listeners.borrow_mut().clear();
+        self.0.select_tab.replace(None);
+        self.0.before_lock.replace(None);
+        let page = match &state {
+            (false, _) => adw::NavigationPage::builder().title("MemoCtrl").child(&crate::ui::widgets::loading_view()).build(),
+            (true, None) => crate::ui::signin::page(self, false),
+            (true, Some(_)) => {
+                // A first sync for this account; later ones happen whenever the app comes back.
+                accounts::sync_in_background();
+                crate::ui::home::page(self)
+            }
+        };
+        self.0.nav.replace(&[page]);
+        if state.1.is_some() {
+            self.run_pending();
+        }
+    }
+
+    pub fn show_lock(&self) {
+        if self.0.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("lock") {
+            return;
+        }
+        self.run_before_lock();
+        lock::lock();
+        crate::bg::set_foreground(false);
+        self.0.shown.replace(None);
+        crate::ui::lock::lock_screen(self);
+    }
+
+    /// After unlocking: the logins are opened again, then the main page follows.
+    pub fn unlocked(&self) {
+        let w = self.clone();
+        rt::spawn_local(async move {
+            rt::run(accounts::on_unlocked()).await;
+            crate::bg::set_foreground(w.0.win.is_active());
+            w.session_changed();
+        });
+    }
+
+    /// A share or shortcut: opened once MemoCtrl is unlocked and signed in.
+    pub fn open(&self, p: Pending) {
+        self.0.pending.replace(Some(p));
+        if !lock::is_locked() && accounts::active().is_some() {
+            self.run_pending();
+        }
+    }
+
+    fn run_pending(&self) {
+        if lock::is_locked() || accounts::active().is_none() {
+            return;
+        }
+        let Some(p) = self.0.pending.borrow_mut().take() else { return };
+        let w = self.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+            if let Some(h) = w.0.nav.find_page("home") {
+                w.0.nav.pop_to_page(&h);
+            }
+            match p {
+                Pending::NewMemo => crate::ui::editor::open(&w, crate::ui::editor::Start::New(None)),
+                Pending::Share { text, files } => crate::ui::editor::open(&w, crate::ui::editor::Start::Share(text, files)),
+            }
+        });
+    }
+}

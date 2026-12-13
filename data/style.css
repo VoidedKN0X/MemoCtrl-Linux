@@ -1,0 +1,95 @@
+/* Ctrl series look (VKNXWorks), from the Android apps' Theme.kt. Colours come from theme-light.css / theme-dark.css. */
+/* Shapes: cards 22, hero 30, controls 14-16. */
+.card, list.boxed-list, .boxed-list { border-radius: 22px; }
+button:not(.circular):not(.flat):not(.pill):not(.chip) { border-radius: 14px; }
+entry, .entry { border-radius: 14px; }
+.dim-label, .caption-muted { color: var(--ctrl-muted); opacity: 1; }
+/* The floating tab bar: flat glass (92%) with a hairline border, no blur or shadow. */
+.ctrl-tabbar {
+  margin: 0 20px 14px 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card-bg-color) 92%, transparent);
+  border: 1px solid var(--ctrl-border);
+  box-shadow: none;
+}
+.ctrl-tabbar viewswitcher button { border-radius: 999px; }
+.ctrl-tabbar viewswitcher button:checked { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+.tab-content { margin-bottom: 72px; }
+
+/* MemoCtrl */
+.tab-title { font-size: 28px; font-weight: 700; margin: 6px 20px 8px 20px; }
+.memo-card { background: transparent; border-radius: 22px; padding: 4px 4px 16px 18px; }
+.memo-card.pressable:hover { background: color-mix(in srgb, var(--card-bg-color) 60%, transparent); }
+.memo-time { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; letter-spacing: 0.7px; color: var(--ctrl-muted); }
+.mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; }
+.mono-strong { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; font-weight: 700; }
+.accent-text { color: var(--accent-color); }
+.muted { color: var(--ctrl-muted); }
+.memo-author { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; color: var(--accent-color); }
+.tag-chip { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; font-weight: 500; color: var(--accent-color); background: var(--ctrl-chip); border: 1px solid var(--ctrl-chip-border); border-radius: 9px; padding: 3px 10px; min-height: 0; }
+.chip { border-radius: 9px; padding: 3px 10px; min-height: 0; border: 1px solid var(--ctrl-chip-border); background: transparent; }
+.chip.selected, .chip:checked { background: var(--ctrl-chip); color: var(--accent-color); border-color: var(--accent-color); }
+.file-chip { border-radius: 10px; background: var(--ctrl-raised); border: 1px solid var(--ctrl-border); padding: 4px 6px 4px 10px; min-height: 0; }
+.thumb { border-radius: 12px; background: var(--ctrl-raised); }
+.thumb-link { border-radius: 12px; background: var(--ctrl-raised); padding: 6px; }
+.thumb-remove { border-radius: 9px; background: rgba(0, 0, 0, 0.55); color: white; min-width: 28px; min-height: 28px; padding: 0; margin: 4px; }
+.md-p { line-height: 1.35; }
+.md-h1 { font-size: 22px; font-weight: 700; }
+.md-h2 { font-size: 19px; font-weight: 700; }
+.md-h3 { font-size: 17px; font-weight: 700; }
+.md-code { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 13px; background: var(--ctrl-raised); border-radius: 12px; padding: 10px 12px; }
+.md-quote { border-left: 3px solid var(--ctrl-chip-border); padding-left: 10px; }
+.md-quote label { color: var(--ctrl-muted); }
+.md-table { border: 1px solid var(--ctrl-border); border-radius: 10px; }
+.md-cell { padding: 6px 8px; }
+.md-head { font-weight: 700; }
+.md-hr { min-height: 1px; background: var(--ctrl-border); margin: 6px 0; }
+.egg { font-size: 12px; color: var(--ctrl-muted); }
+.show-more { color: var(--accent-color); font-weight: 600; }
+.fab { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 18px; padding: 0 18px; min-height: 56px; font-size: 16px; font-weight: 600; margin: 0 20px 90px 0; box-shadow: none; }
+.fab.no-tabs { margin-bottom: 16px; }
+.post-button { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 16px; padding: 0 16px; min-height: 40px; }
+.post-button:disabled { background: var(--ctrl-raised); color: var(--ctrl-muted); }
+.editor-frame { background: var(--card-bg-color); border-radius: 22px; padding: 6px; }
+.editor-frame textview, .editor-frame text { background: transparent; font-size: 16px; }
+.toolbar-strip { background: var(--card-bg-color); border-top: 1px solid var(--ctrl-border); padding: 2px 6px; }
+.format-strip { padding: 2px 6px; }
+.format-text { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-weight: 700; min-width: 44px; }
+.visibility-button { color: var(--accent-color); font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-weight: 700; font-size: 12px; }
+.ctrl-card { background: var(--card-bg-color); border-radius: 22px; padding: 16px 18px; }
+.ctrl-label { font-weight: 700; font-size: 11px; letter-spacing: 1px; color: var(--ctrl-muted); }
+.readout { font-size: 30px; font-weight: 600; }
+.hero-ring { background: var(--card-bg-color); border-radius: 30px; padding: 18px; }
+.hero-number { font-size: 44px; font-weight: 300; letter-spacing: -1px; }
+.heat0 { background: var(--ctrl-heat0); border-radius: 3px; }
+.heat1 { background: var(--ctrl-heat1); border-radius: 3px; }
+.heat2 { background: var(--ctrl-heat2); border-radius: 3px; }
+.heat3 { background: var(--ctrl-heat3); border-radius: 3px; }
+.heat4 { background: var(--ctrl-heat4); border-radius: 3px; }
+.heat-today { outline: 1px solid var(--window-fg-color); outline-offset: -1px; }
+.day-cell { border-radius: 14px; min-height: 40px; padding: 2px; border: 1px solid transparent; }
+.day-cell.has { background: var(--ctrl-chip); font-weight: 600; }
+.day-cell.today { border-color: var(--accent-color); }
+.day-cell.selected { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+.day-count { font-size: 10px; font-weight: 700; color: var(--accent-color); }
+.day-cell.selected .day-count { color: var(--accent-fg-color); }
+.comment { background: var(--ctrl-chip); border-radius: 14px; padding: 10px 14px; }
+.link-card { border: 1px solid var(--ctrl-border); border-radius: 14px; }
+.reaction-tile { min-width: 52px; min-height: 52px; border-radius: 14px; border: 1px solid var(--ctrl-chip-border); font-size: 22px; background: transparent; }
+.sync-badge { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 999px; font-size: 9px; font-weight: 700; min-width: 14px; padding: 0 3px; }
+.error-icon { color: var(--error-color); }
+.avatar-tile { border-radius: 22px; background: var(--accent-bg-color); color: var(--accent-fg-color); min-width: 68px; min-height: 68px; font-size: 24px; font-weight: 700; }
+.profile-button { min-width: 36px; min-height: 36px; padding: 0; font-weight: 700; }
+.http-warning { background: var(--card-bg-color); border: 1px solid color-mix(in srgb, var(--error-color) 50%, transparent); border-radius: 14px; padding: 14px; }
+.wordmark { font-weight: 800; letter-spacing: 2px; font-size: 13px; }
+.signin-title { font-size: 34px; font-weight: 400; }
+.map-area { background: var(--card-bg-color); }
+.osm-credit { background: rgba(255, 255, 255, 0.75); color: black; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11px; padding: 2px 6px; }
+.viewer { background: black; }
+.viewer label { color: white; }
+.lock-badge { border-radius: 24px; background: var(--accent-bg-color); color: var(--accent-fg-color); min-width: 72px; min-height: 72px; }
+.brand { font-weight: 700; font-size: 0.75em; letter-spacing: 2px; color: var(--ctrl-muted); }
+.pin-dots { font-size: 28px; letter-spacing: 8px; }
+.pin-key { min-width: 72px; min-height: 56px; font-size: 22px; border-radius: 999px; }
+.footer-badges { font-weight: 700; font-size: 0.75em; letter-spacing: 1.5px; color: var(--ctrl-muted); }
+.voice-time { font-size: 30px; font-weight: 500; font-feature-settings: "tnum"; }

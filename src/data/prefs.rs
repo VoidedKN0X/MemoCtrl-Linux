@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The app's settings and drafts (AppSettings.kt): JSON files in ~/.config/memoctrl and
+//! ~/.local/share/memoctrl.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::api::Location;
+
+/// Lock again after this many seconds away; -1 only when the app restarts.
+pub const LOCK_TIMEOUTS: [i64; 6] = [0, 60, 300, 900, 3600, -1];
+/// Background sync every this many minutes; 0 is off.
+pub const SYNC_INTERVALS: [u32; 5] = [0, 15, 30, 60, 360];
+pub const EDIT_GESTURES: [&str; 4] = ["NONE", "SINGLE", "DOUBLE", "LONG"];
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Prefs {
+    /// "system", "light", "dark" or "black".
+    pub theme: String,
+    /// The phone's accent colour instead of MemoCtrl's pink (Android: colour from wallpaper).
+    pub system_accent: bool,
+    /// Solid panels instead of glass.
+    pub reduce_transparency: bool,
+    /// How a memo in a list opens in the editor, besides its menu: NONE, SINGLE, DOUBLE or LONG.
+    pub edit_gesture: String,
+    /// Save every change as you type, and sync it in the background.
+    pub autosave: bool,
+    pub search_includes_archived: bool,
+    pub app_lock: bool,
+    pub app_lock_fingerprint: bool,
+    pub lock_timeout: i64,
+    /// Load pictures that memos link from other websites. Off: they show as a link instead.
+    pub external_images: bool,
+    /// Kept for settings files from Android; Phosh can't hide windows from screenshots or the app switcher.
+    pub hide_screenshots: bool,
+    pub hide_recents: bool,
+    /// Periodic background sync in minutes, 0 = off.
+    pub sync_interval: u32,
+    pub sync_wifi_only: bool,
+    pub sync_charging: bool,
+    pub sync_failure_notice: bool,
+    /// Stay connected to the server while the app is open, and sync as soon as something changes there.
+    pub live_updates: bool,
+    /// Ask the server for the title and description of links in a memo you open.
+    pub link_previews: bool,
+    /// Draw the Places map on OpenStreetMap's map pictures.
+    pub map_tiles: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            theme: "system".into(),
+            system_accent: false,
+            reduce_transparency: false,
+            edit_gesture: "NONE".into(),
+            autosave: false,
+            search_includes_archived: false,
+            app_lock: false,
+            app_lock_fingerprint: false,
+            lock_timeout: 0,
+            external_images: false,
+            hide_screenshots: false,
+            hide_recents: false,
+            sync_interval: 0,
+            sync_wifi_only: false,
+            sync_charging: false,
+            sync_failure_notice: false,
+            live_updates: true,
+            link_previews: true,
+            map_tiles: false,
+        }
+    }
+}
+
+fn path() -> PathBuf {
+    gtk::glib::user_config_dir().join("memoctrl").join("settings.json")
+}
+
+pub fn load() -> Prefs {
+    let mut p: Prefs = std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    if !LOCK_TIMEOUTS.contains(&p.lock_timeout) {
+        p.lock_timeout = 0;
+    }
+    if !SYNC_INTERVALS.contains(&p.sync_interval) {
+        p.sync_interval = 0;
+    }
+    if !EDIT_GESTURES.contains(&p.edit_gesture.as_str()) {
+        p.edit_gesture = "NONE".into();
+    }
+    p
+}
+
+fn write_atomic(path: &PathBuf, bytes: &[u8]) {
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_ok() {
+        let _ = std::fs::rename(tmp, path);
+    }
+}
+
+pub fn save(p: &Prefs) {
+    if let Ok(j) = serde_json::to_vec_pretty(p) {
+        write_atomic(&path(), &j);
+    }
+    set_autostart(p.sync_interval > 0);
+    crate::bg::settings_changed();
+}
+
+pub fn update(f: impl FnOnce(&mut Prefs)) -> Prefs {
+    let mut p = load();
+    f(&mut p);
+    save(&p);
+    p
+}
+
+/// Runs MemoCtrl at login with --background while background sync is on.
+pub fn set_autostart(on: bool) {
+    let dir = gtk::glib::user_config_dir().join("autostart");
+    let file = dir.join("com.vknxworks.MemoCtrl.Background.desktop");
+    if !on {
+        let _ = std::fs::remove_file(file);
+        return;
+    }
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "memoctrl".into());
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(
+        file,
+        format!("[Desktop Entry]\nType=Application\nName=MemoCtrl (background sync)\nComment=Syncs your memos with your Memos server\nExec={exe} --background\nIcon=com.vknxworks.MemoCtrl\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"),
+    );
+}
+
+// ---------- Drafts ----------
+
+/// An unsent new memo, kept per account until it's posted or thrown away.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(default)]
+pub struct Draft {
+    pub content: String,
+    pub location: Option<Location>,
+}
+
+fn drafts_path() -> PathBuf {
+    gtk::glib::user_data_dir().join("memoctrl").join("drafts.json")
+}
+
+fn drafts() -> HashMap<String, Draft> {
+    std::fs::read(drafts_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save_drafts(d: &HashMap<String, Draft>) {
+    if let Ok(j) = serde_json::to_vec(d) {
+        write_atomic(&drafts_path(), &j);
+    }
+}
+
+/// [key] is an account key, or "<account>|edit:<memo>" for unsaved changes to an existing memo.
+pub fn draft(key: &str) -> Draft {
+    drafts().remove(&crate::util::short_hash(key)).unwrap_or_default()
+}
+
+pub fn save_draft(key: &str, d: &Draft) {
+    let mut all = drafts();
+    if d.content.is_empty() && d.location.is_none() {
+        all.remove(&crate::util::short_hash(key));
+    } else {
+        all.insert(crate::util::short_hash(key), d.clone());
+    }
+    save_drafts(&all);
+}
+
+pub fn clear_draft(key: &str) {
+    let mut all = drafts();
+    if all.remove(&crate::util::short_hash(key)).is_some() {
+        save_drafts(&all);
+    }
+}
+
+/// Every draft of every account ("Forgot PIN?").
+pub fn clear_all_drafts() {
+    let _ = std::fs::remove_file(drafts_path());
+}

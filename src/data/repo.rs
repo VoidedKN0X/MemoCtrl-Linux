@@ -1,0 +1,918 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Offline-first memos for one account (SyncingRepository.kt). Every change is written to the phone
+//! first and pushed to the server right after (or a moment later while autosave is typing); a full sync
+//! pulls the server's memos and merges both sides. When both sides changed the same memo, the server's
+//! version wins and yours is kept as a new memo, so nothing is lost.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::api::{ApiError, Location, MemoChange, Remote, RemoteMemo, RemoteResource, User, Visibility};
+use crate::data::db::{self, MemoEntity, ResourceEntity};
+use crate::data::{files, markdown};
+use crate::events::{send, Event};
+use crate::i18n::t;
+use crate::util::{now_ms, uuid};
+
+const MAX_RECONCILE_ATTEMPTS: usize = 5;
+const SYNC_BATCH_SIZE: usize = 50;
+const DEFERRED_PUSH_MS: u64 = 2000;
+
+#[derive(Clone, Default, Debug)]
+pub struct SyncStatus {
+    pub syncing: bool,
+    pub unsynced: usize,
+    pub error: Option<String>,
+}
+
+/// What to change in a memo on the phone. `location: Some(None)` removes it.
+#[derive(Default, Clone)]
+pub struct MemoEdit {
+    pub content: Option<String>,
+    pub resources: Option<Vec<ResourceEntity>>,
+    pub visibility: Option<Visibility>,
+    pub pinned: Option<bool>,
+    pub location: Option<Option<Location>>,
+}
+
+pub struct Repo {
+    pub remote: Remote,
+    pub account_key: String,
+    user: Mutex<User>,
+    op: tokio::sync::Mutex<()>,
+    status: Mutex<SyncStatus>,
+    pending_error: Mutex<Option<String>>,
+    deferred: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+    closed: AtomicBool,
+    me: Mutex<std::sync::Weak<Repo>>,
+}
+
+enum ServerStep {
+    DeleteOnServer,
+    Push,
+    Conflict,
+}
+
+impl Repo {
+    pub fn new(remote: Remote, account_key: String, user: User) -> Arc<Repo> {
+        let r = Arc::new(Repo {
+            remote,
+            account_key,
+            user: Mutex::new(user),
+            op: tokio::sync::Mutex::new(()),
+            status: Mutex::new(SyncStatus::default()),
+            pending_error: Mutex::new(None),
+            deferred: Mutex::new(HashMap::new()),
+            closed: AtomicBool::new(false),
+            me: Mutex::new(std::sync::Weak::new()),
+        });
+        *r.me.lock().unwrap() = Arc::downgrade(&r);
+        r.refresh_unsynced();
+        r
+    }
+
+    fn arc(&self) -> Option<Arc<Repo>> {
+        self.me.lock().unwrap().upgrade()
+    }
+
+    /// A local-only account ("Use without a server"): memos only live on the phone and nothing syncs.
+    pub fn is_local(&self) -> bool {
+        self.remote.is_local()
+    }
+
+    fn pending(&self) -> bool {
+        !self.is_local()
+    }
+
+    pub fn user(&self) -> User {
+        self.user.lock().unwrap().clone()
+    }
+
+    pub fn status(&self) -> SyncStatus {
+        self.status.lock().unwrap().clone()
+    }
+
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        for (_, h) in self.deferred.lock().unwrap().drain() {
+            h.abort();
+        }
+    }
+
+    // ---------- Reading ----------
+
+    fn with_resources(&self, mut memos: Vec<MemoEntity>) -> Vec<MemoEntity> {
+        if memos.is_empty() {
+            return memos;
+        }
+        let mut by = db::resources_by_memo(&self.account_key);
+        for m in memos.iter_mut() {
+            m.resources = by.remove(&m.identifier).unwrap_or_default();
+        }
+        memos
+    }
+
+    /// The timeline (with attachments): pinned first, newest first.
+    pub fn list_memos(&self) -> Vec<MemoEntity> {
+        self.with_resources(db::all_memos(&self.account_key))
+    }
+
+    pub fn list_archived(&self) -> Vec<MemoEntity> {
+        self.with_resources(db::archived_memos(&self.account_key))
+    }
+
+    pub fn get_memo(&self, id: &str) -> Option<MemoEntity> {
+        let mut m = db::get_memo(id, &self.account_key)?;
+        m.resources = db::memo_resources(id, &self.account_key);
+        Some(m)
+    }
+
+    pub fn list_tags(&self) -> Vec<String> {
+        let mut set: Vec<String> = db::all_memos(&self.account_key).iter().flat_map(|m| markdown::extract_tags(&m.content)).filter(|t| !t.trim().is_empty()).collect();
+        set.sort();
+        set.dedup();
+        set
+    }
+
+    pub fn list_resources(&self) -> Vec<ResourceEntity> {
+        db::all_resources(&self.account_key)
+    }
+
+    fn memos_with_tag(&self, tag: &str) -> Vec<MemoEntity> {
+        db::all_for_sync(&self.account_key).into_iter().filter(|m| !m.is_deleted && markdown::has_tag(&m.content, tag)).collect()
+    }
+
+    /// How many memos renaming or deleting [tag] would change.
+    pub fn count_memos_with_tag(&self, tag: &str) -> usize {
+        self.memos_with_tag(tag).len()
+    }
+
+    // ---------- Tags ----------
+
+    /// Renames [old] to [new] (and its sub-tags), or removes it from every memo when [new] is None.
+    /// Memos 0.21 renames with one request when it can be used; otherwise every memo is rewritten here
+    /// and synced like any edit, so it works offline too. Returns how many memos changed.
+    pub async fn rename_tag(&self, old: &str, new: Option<&str>) -> usize {
+        let affected = self.memos_with_tag(old);
+        if affected.is_empty() {
+            return 0;
+        }
+        let sub = format!("{old}/");
+        let has_sub = affected.iter().any(|m| markdown::extract_tags(&m.content).iter().any(|t| t.starts_with(&sub)));
+        if let Some(n) = new {
+            if !self.is_local() && affected.iter().all(|m| !m.needs_sync) && !has_sub {
+                let ok = {
+                    let _g = self.op.lock().await;
+                    self.remote.rename_tag(old, n).await.unwrap_or(false)
+                };
+                if ok {
+                    let _ = self.sync().await;
+                    return affected.len();
+                }
+            }
+        }
+        let mut changed = 0;
+        for m in &affected {
+            if self.rewrite_tag_in(&m.identifier, old, new) {
+                changed += 1;
+            }
+        }
+        if new.is_none() && !self.is_local() {
+            // Memos 0.21 also keeps a list of tags; take it off there too.
+            if let Some(me) = self.arc() {
+                let tag = old.to_string();
+                crate::rt::rt().spawn(async move {
+                    let _g = me.op.lock().await;
+                    let _ = me.remote.delete_tag(&tag).await;
+                });
+            }
+        }
+        changed
+    }
+
+    fn rewrite_tag_in(&self, id: &str, old: &str, new: Option<&str>) -> bool {
+        loop {
+            let Some(existing) = db::get_memo(id, &self.account_key) else { return false };
+            if existing.is_deleted {
+                return false;
+            }
+            let content = markdown::rewrite_tag(&existing.content, old, new);
+            if content == existing.content {
+                return false;
+            }
+            let mut u = existing.clone();
+            u.content = content;
+            u.needs_sync = self.pending();
+            u.last_modified = next_last_modified(&existing);
+            if db::insert_memo_if_unchanged(&u, existing.last_modified) {
+                break;
+            }
+        }
+        self.refresh_unsynced();
+        self.enqueue_push_memo(id);
+        true
+    }
+
+    // ---------- Writing ----------
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_memo(&self, content: &str, visibility: Visibility, resources: &[ResourceEntity], defer: bool, location: Option<Location>, date: Option<i64>, pinned: bool, archived: bool) -> MemoEntity {
+        let now = now_ms();
+        let memo = MemoEntity {
+            identifier: uuid(),
+            remote_id: None,
+            account_key: self.account_key.clone(),
+            content: content.into(),
+            date: date.unwrap_or(now),
+            visibility,
+            pinned,
+            archived,
+            needs_sync: self.pending(),
+            is_deleted: false,
+            last_modified: now,
+            last_synced_at: None,
+            location,
+            resources: vec![],
+        };
+        db::insert_memo(&memo);
+        for r in resources {
+            db::attach_resource(r, &memo.identifier, &self.account_key);
+        }
+        self.refresh_unsynced();
+        if defer {
+            self.schedule_deferred(&memo.identifier);
+        } else {
+            self.enqueue_push_memo(&memo.identifier);
+        }
+        self.get_memo(&memo.identifier).unwrap_or(memo)
+    }
+
+    pub fn update_memo(&self, id: &str, e: MemoEdit, defer: bool) -> Result<MemoEntity, String> {
+        // Compare-and-set, so a push landing between the read and the write isn't overwritten.
+        loop {
+            let existing = db::get_memo(id, &self.account_key).ok_or_else(|| t("This memo no longer exists").to_string())?;
+            let mut u = existing.clone();
+            if let Some(c) = &e.content {
+                u.content = c.clone();
+            }
+            if let Some(l) = &e.location {
+                u.location = l.clone();
+            }
+            if let Some(v) = e.visibility {
+                u.visibility = v;
+            }
+            if let Some(p) = e.pinned {
+                u.pinned = p;
+            }
+            u.needs_sync = self.pending();
+            u.is_deleted = false;
+            u.last_modified = next_last_modified(&existing);
+            if db::insert_memo_if_unchanged(&u, existing.last_modified) {
+                break;
+            }
+        }
+        if let Some(res) = &e.resources {
+            let keep: HashSet<&str> = res.iter().map(|r| r.identifier.as_str()).collect();
+            for existing in db::memo_resources(id, &self.account_key) {
+                if !keep.contains(existing.identifier.as_str()) {
+                    delete_local_file(&existing);
+                    db::delete_resource(&existing.identifier);
+                }
+            }
+            for r in res {
+                db::attach_resource(r, id, &self.account_key);
+            }
+        }
+        self.refresh_unsynced();
+        if defer {
+            self.schedule_deferred(id);
+        } else {
+            self.enqueue_push_memo(id);
+        }
+        self.get_memo(id).ok_or_else(|| t("This memo no longer exists").to_string())
+    }
+
+    pub async fn flush_pending_push(&self, id: &str) {
+        if let Some(h) = self.deferred.lock().unwrap().remove(id) {
+            h.abort();
+        }
+        if db::get_memo(id, &self.account_key).map(|m| m.needs_sync).unwrap_or(false) {
+            self.enqueue_push_memo(id);
+        }
+    }
+
+    pub fn delete_memo(&self, id: &str) {
+        let Some(memo) = db::get_memo(id, &self.account_key) else { return };
+        if let Some(h) = self.deferred.lock().unwrap().remove(id) {
+            h.abort();
+        }
+        if self.is_local() {
+            // Nothing to tell a server: gone for good straight away, with its files.
+            self.permanently_delete(id);
+            return;
+        }
+        let mut m = memo.clone();
+        m.is_deleted = true;
+        m.needs_sync = true;
+        m.last_modified = next_last_modified(&memo);
+        db::insert_memo(&m);
+        self.refresh_unsynced();
+        self.enqueue_push_memo(id);
+    }
+
+    pub fn archive_memo(&self, id: &str) {
+        self.set_archived(id, true)
+    }
+
+    pub fn restore_memo(&self, id: &str) {
+        self.set_archived(id, false)
+    }
+
+    fn set_archived(&self, id: &str, archived: bool) {
+        let Some(memo) = db::get_memo(id, &self.account_key) else { return };
+        let mut m = memo.clone();
+        m.archived = archived;
+        m.needs_sync = self.pending();
+        m.last_modified = next_last_modified(&memo);
+        db::insert_memo(&m);
+        self.refresh_unsynced();
+        self.enqueue_push_memo(id);
+    }
+
+    /// Keeps a copy of a picked file on the phone and uploads it with its memo (or right away if it has none).
+    pub fn create_resource(&self, filename: &str, mime: Option<&str>, src: &std::path::Path, memo_id: Option<&str>) -> std::io::Result<ResourceEntity> {
+        let id = uuid();
+        let uri = files::save_file(&self.account_key, src, &format!("{id}_{filename}"))?;
+        let r = ResourceEntity {
+            identifier: id,
+            remote_id: None,
+            account_key: self.account_key.clone(),
+            date: now_ms(),
+            filename: filename.into(),
+            uri: uri.clone(),
+            local_uri: Some(uri),
+            mime_type: mime.map(str::to_string),
+            memo_id: memo_id.filter(|m| db::get_memo(m, &self.account_key).is_some()).map(str::to_string),
+        };
+        db::insert_resource(&r);
+        if let Some(mid) = &r.memo_id {
+            if let Some(memo) = db::get_memo(mid, &self.account_key) {
+                let mut m = memo.clone();
+                m.needs_sync = self.pending();
+                m.last_modified = next_last_modified(&memo);
+                db::insert_memo(&m);
+            }
+            self.enqueue_push_memo(mid);
+        } else {
+            self.enqueue_push_resource(&r.identifier);
+        }
+        self.refresh_unsynced();
+        Ok(r)
+    }
+
+    pub fn delete_resource(&self, id: &str) {
+        let Some(r) = db::get_resource(id, &self.account_key) else { return };
+        delete_local_file(&r);
+        db::delete_resource(&r.identifier);
+        if let Some(mid) = r.memo_id.as_deref().filter(|m| !m.is_empty()) {
+            if let Some(memo) = db::get_memo(mid, &self.account_key) {
+                let mut m = memo.clone();
+                m.needs_sync = self.pending();
+                m.last_modified = next_last_modified(&memo);
+                db::insert_memo(&m);
+            }
+        }
+        if let Some(rid) = r.remote_id.clone() {
+            self.enqueue(t("Couldn't delete an attachment on the server"), move |me| {
+                Box::pin(async move { me.try_remote(me.remote.delete_resource(&rid).await) })
+            });
+        }
+        if let Some(mid) = r.memo_id.as_deref().filter(|m| !m.is_empty()) {
+            self.enqueue_push_memo(mid);
+        }
+        self.refresh_unsynced();
+    }
+
+    /// Keeps a downloaded server file as the attachment's copy on the phone, so it opens offline next time.
+    pub fn cache_resource_file(&self, id: &str, downloaded: &std::path::Path) -> Option<ResourceEntity> {
+        let r = db::get_resource(id, &self.account_key)?;
+        if existing_local_file(&r).is_some() {
+            return Some(r);
+        }
+        let canonical = files::save_file(&self.account_key, downloaded, &format!("{}_{}", r.identifier, r.filename)).ok()?;
+        if let Some(old) = r.local_uri.as_deref().filter(|u| *u != canonical) {
+            files::delete_file(old);
+        }
+        let mut u = r.clone();
+        if r.remote_id.is_none() && r.uri.starts_with("file://") {
+            u.uri = canonical.clone();
+        }
+        u.local_uri = Some(canonical);
+        db::insert_resource(&u);
+        Some(u)
+    }
+
+    // ---------- Sync ----------
+
+    /// Pulls everything from the server and pushes what changed here. Err when it didn't fully work.
+    pub async fn sync(&self) -> Result<(), ApiError> {
+        if self.is_local() {
+            return Ok(());
+        }
+        let _g = self.op.lock().await;
+        self.set_syncing(true);
+        *self.pending_error.lock().unwrap() = None;
+        let r = self.sync_internal().await;
+        match &r {
+            Ok(_) => self.set_error(None),
+            Err(e) => self.set_error(Some(e.message())),
+        }
+        self.refresh_unsynced();
+        self.set_syncing(false);
+        r
+    }
+
+    async fn sync_internal(&self) -> Result<(), ApiError> {
+        let user = match self.remote.current_user().await {
+            Ok(u) => u,
+            Err(e) if e.is_unauthorized() => return Err(ApiError::TokenInvalid),
+            Err(e) => return Err(e),
+        };
+        *self.user.lock().unwrap() = user.clone();
+        crate::data::accounts::on_user_synced(&self.account_key, &user);
+
+        let (normal, archived) = futures_util::join!(self.remote.list_memos(), self.remote.list_archived_memos());
+        let mut remote_memos = normal?;
+        remote_memos.extend(archived?);
+        let mut remote_ids: HashSet<String> = HashSet::new();
+        for m in &remote_memos {
+            if m.remote_id.is_empty() {
+                return Err(ApiError::api(t("The server sent a memo without an id")));
+            }
+            remote_ids.insert(m.remote_id.clone());
+        }
+
+        let mut first_error: Option<String> = None;
+        let local_by_remote: HashMap<String, MemoEntity> = db::all_for_sync(&self.account_key).into_iter().filter_map(|m| m.remote_id.clone().map(|r| (r, m))).collect();
+
+        db::hold();
+        for group in remote_memos.chunks(SYNC_BATCH_SIZE) {
+            let mut waiting: Vec<&RemoteMemo> = vec![];
+            for rm in group {
+                if self.merge_locally(rm, &local_by_remote).is_some() {
+                    waiting.push(rm);
+                }
+            }
+            if waiting.is_empty() {
+                continue;
+            }
+            db::release();
+            for rm in waiting {
+                if self.closed.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                // Decided again right before the request: autosave keeps writing during a sync.
+                let Some((local, step)) = self.merge_locally(rm, &local_by_remote) else { continue };
+                let ok = match step {
+                    ServerStep::DeleteOnServer => {
+                        let ok = self.try_remote(self.remote.delete_memo(&rm.remote_id).await);
+                        if ok {
+                            self.permanently_delete(&local.identifier);
+                        }
+                        ok
+                    }
+                    ServerStep::Push => self.push_local_memo(&local.identifier, false).await,
+                    ServerStep::Conflict => self.duplicate_conflict(&local, rm).await,
+                };
+                if !ok && first_error.is_none() {
+                    first_error = Some(self.consume_error().unwrap_or_else(|| t("Some memos couldn't be synced").into()));
+                }
+            }
+            db::hold();
+        }
+        db::release();
+
+        for snapshot in db::all_for_sync(&self.account_key) {
+            if let Some(rid) = &snapshot.remote_id {
+                if remote_ids.contains(rid) || !local_by_remote.contains_key(rid) {
+                    continue;
+                }
+            } else if !snapshot.is_deleted && !snapshot.needs_sync {
+                continue;
+            }
+            let Some(local) = db::get_memo(&snapshot.identifier, &self.account_key) else { continue };
+            if let Some(rid) = &local.remote_id {
+                if remote_ids.contains(rid) || !local_by_remote.contains_key(rid) {
+                    continue;
+                }
+                // It was on the server before and isn't anymore.
+                if local.is_deleted || !local.needs_sync {
+                    self.permanently_delete(&local.identifier);
+                } else if !self.push_local_memo(&local.identifier, true).await && first_error.is_none() {
+                    first_error = Some(self.consume_error().unwrap_or_else(|| t("Some memos couldn't be synced").into()));
+                }
+                continue;
+            }
+            if local.is_deleted {
+                self.permanently_delete(&local.identifier);
+            } else if local.needs_sync && !self.push_local_memo(&local.identifier, true).await && first_error.is_none() {
+                first_error = Some(self.consume_error().unwrap_or_else(|| t("Some memos couldn't be synced").into()));
+            }
+        }
+        match first_error {
+            Some(e) => Err(ApiError::api(e)),
+            None => Ok(()),
+        }
+    }
+
+    /// Merges one memo from the server with the phone's copy as far as that needs no request. None when
+    /// that was all, or what has to be done with the server (nothing is written in that case).
+    fn merge_locally(&self, rm: &RemoteMemo, local_by_remote: &HashMap<String, MemoEntity>) -> Option<(MemoEntity, ServerStep)> {
+        let local = local_by_remote.get(&rm.remote_id).and_then(|l| db::get_memo(&l.identifier, &self.account_key));
+        let Some(local) = local else {
+            self.apply_remote(rm, None, false, None);
+            return None;
+        };
+        if local.is_deleted {
+            if !local.needs_sync || has_remote_changed(&local, rm) || !self.equivalent(&local, rm) {
+                self.apply_remote(rm, Some(&local.identifier), false, Some(local.last_modified));
+                return None;
+            }
+            return Some((local, ServerStep::DeleteOnServer));
+        }
+        if self.equivalent(&local, rm) {
+            self.mark_synced(&local, rm);
+            return None;
+        }
+        if !local.needs_sync {
+            self.apply_remote(rm, Some(&local.identifier), false, Some(local.last_modified));
+            return None;
+        }
+        Some((local.clone(), if !has_remote_changed(&local, rm) { ServerStep::Push } else { ServerStep::Conflict }))
+    }
+
+    fn try_remote<T>(&self, r: Result<T, ApiError>) -> bool {
+        match r {
+            Ok(_) => true,
+            Err(e) => {
+                let mut g = self.pending_error.lock().unwrap();
+                if g.is_none() {
+                    *g = Some(e.message());
+                }
+                false
+            }
+        }
+    }
+
+    fn consume_error(&self) -> Option<String> {
+        self.pending_error.lock().unwrap().take()
+    }
+
+    async fn push_local_memo(&self, id: &str, force_create: bool) -> bool {
+        *self.pending_error.lock().unwrap() = None;
+        let Some(local) = db::get_memo(id, &self.account_key) else { return true };
+        if local.is_deleted {
+            if let Some(rid) = &local.remote_id {
+                if !self.try_remote(self.remote.delete_memo(rid).await) {
+                    return false;
+                }
+            }
+            self.permanently_delete(&local.identifier);
+            return true;
+        }
+        let (ids, failed) = self.ensure_uploaded_resources(&local).await;
+        if failed > 0 {
+            let mut g = self.pending_error.lock().unwrap();
+            if g.is_none() {
+                *g = Some(t("One or more attachments couldn't be uploaded").into());
+            }
+            return false;
+        }
+        let location_change = |l: &MemoEntity| if self.remote.supports_location() { Some(l.location.clone()) } else { None };
+        if !force_create {
+            if let Some(rid) = &local.remote_id {
+                let r = self
+                    .remote
+                    .update_memo(rid, MemoChange { content: Some(local.content.clone()), resources: Some(ids.clone()), visibility: Some(local.visibility), pinned: Some(local.pinned), archived: Some(local.archived), location: location_change(&local) })
+                    .await;
+                let Ok(mut updated) = r.map_err(|e| self.try_remote::<()>(Err(e))) else { return false };
+                updated.archived = local.archived;
+                self.reconcile(&local, &updated, false);
+                return true;
+            }
+        }
+        let created = self.remote.create_memo(&local.content, local.visibility, &ids, Some(local.date), if self.remote.supports_location() { local.location.clone() } else { None }).await;
+        let Ok(mut remote_memo) = created.map_err(|e| self.try_remote::<()>(Err(e))) else { return false };
+        let created_id = remote_memo.remote_id.clone();
+        // A new memo can't be created pinned or archived; set those right after.
+        if local.pinned || local.archived {
+            let after = self
+                .remote
+                .update_memo(&created_id, MemoChange { content: Some(local.content.clone()), resources: Some(ids.clone()), visibility: Some(local.visibility), pinned: Some(local.pinned), archived: Some(local.archived), location: location_change(&local) })
+                .await;
+            match after {
+                Ok(mut a) => {
+                    a.remote_id = created_id;
+                    a.archived = local.archived;
+                    remote_memo = a;
+                }
+                Err(e) => {
+                    self.try_remote::<()>(Err(e));
+                    // Keep the server link and needsSync: the next push is an update, and it tries again.
+                    self.reconcile(&local, &remote_memo, true);
+                    return false;
+                }
+            }
+        }
+        self.reconcile(&local, &remote_memo, false);
+        true
+    }
+
+    async fn duplicate_conflict(&self, local: &MemoEntity, rm: &RemoteMemo) -> bool {
+        let mut copy = local.clone();
+        copy.identifier = uuid();
+        copy.remote_id = None;
+        copy.needs_sync = true;
+        copy.is_deleted = false;
+        copy.last_synced_at = None;
+        copy.last_modified = now_ms();
+        db::insert_memo(&copy);
+        for r in db::memo_resources(&local.identifier, &self.account_key) {
+            let mut c = r.clone();
+            c.identifier = uuid();
+            c.memo_id = Some(copy.identifier.clone());
+            db::insert_resource(&c);
+        }
+        self.apply_remote(rm, Some(&local.identifier), false, None);
+        self.push_local_memo(&copy.identifier, true).await
+    }
+
+    fn reconcile(&self, pushed: &MemoEntity, rm: &RemoteMemo, keep_local: bool) {
+        for _ in 0..MAX_RECONCILE_ATTEMPTS {
+            let Some(current) = db::get_memo(&pushed.identifier, &self.account_key) else { return };
+            let written = if keep_local || current.last_modified != pushed.last_modified {
+                // Edited here while the push was on its way: keep the local text, record the server link.
+                let mut c = current.clone();
+                c.remote_id = Some(rm.remote_id.clone());
+                c.last_synced_at = Some(rm.updated_at.unwrap_or(rm.date));
+                c.needs_sync = true;
+                db::insert_memo_if_unchanged(&c, current.last_modified)
+            } else {
+                self.apply_remote(rm, Some(&pushed.identifier), true, Some(pushed.last_modified))
+            };
+            if written {
+                return;
+            }
+        }
+        if !keep_local {
+            self.apply_remote(rm, Some(&pushed.identifier), true, None);
+        }
+    }
+
+    async fn ensure_uploaded_resources(&self, memo: &MemoEntity) -> (Vec<String>, usize) {
+        let mut ids = vec![];
+        let mut failed = 0;
+        for r in db::memo_resources(&memo.identifier, &self.account_key) {
+            match self.ensure_uploaded(&r, memo.remote_id.as_deref()).await.and_then(|x| x.remote_id) {
+                Some(rid) => ids.push(rid),
+                None => {
+                    if r.remote_id.is_none() {
+                        failed += 1;
+                    }
+                }
+            }
+        }
+        (ids, failed)
+    }
+
+    async fn ensure_uploaded(&self, r: &ResourceEntity, memo_remote_id: Option<&str>) -> Option<ResourceEntity> {
+        if r.remote_id.is_some() {
+            return Some(r.clone());
+        }
+        let file = existing_local_file(r)?;
+        let up = self.remote.create_resource(&r.filename, r.mime_type.as_deref(), &file, memo_remote_id).await;
+        let done: RemoteResource = match up {
+            Ok(d) => d,
+            Err(e) => {
+                self.try_remote::<()>(Err(e));
+                return None;
+            }
+        };
+        if done.remote_id.is_empty() {
+            return None;
+        }
+        db::record_upload(&r.identifier, &self.account_key, &done.remote_id, &done.uri)
+    }
+
+    /// Writes [rm] over the local row. With [expected] it only writes if the row still has that
+    /// lastModified, and returns false when it skipped the write for that reason.
+    fn apply_remote(&self, rm: &RemoteMemo, preferred: Option<&str>, keep_pending_resources: bool, expected: Option<i64>) -> bool {
+        let current = db::get_memo_by_remote(&rm.remote_id, &self.account_key).or_else(|| preferred.and_then(|p| db::get_memo(p, &self.account_key)));
+        let local_id = current.as_ref().map(|c| c.identifier.clone()).unwrap_or_else(uuid);
+        let updated = rm.updated_at.unwrap_or(rm.date);
+        let entity = MemoEntity {
+            identifier: local_id.clone(),
+            remote_id: Some(rm.remote_id.clone()),
+            account_key: self.account_key.clone(),
+            content: rm.content.clone(),
+            date: rm.date,
+            visibility: rm.visibility,
+            pinned: rm.pinned,
+            archived: rm.archived,
+            needs_sync: false,
+            is_deleted: false,
+            last_modified: updated,
+            last_synced_at: Some(updated),
+            location: rm.location.clone(),
+            resources: vec![],
+        };
+        match (&current, expected) {
+            (Some(_), Some(exp)) => {
+                if !db::insert_memo_if_unchanged(&entity, exp) {
+                    return false;
+                }
+            }
+            _ => db::insert_memo(&entity),
+        }
+        let current_res = db::memo_resources(&local_id, &self.account_key);
+        let remote_ids: HashSet<&str> = rm.resources.iter().map(|r| r.remote_id.as_str()).collect();
+        for r in &current_res {
+            if keep_pending_resources && r.remote_id.is_none() {
+                continue;
+            }
+            if !r.remote_id.as_deref().map(|x| remote_ids.contains(x)).unwrap_or(false) {
+                delete_local_file(r);
+                db::delete_resource(&r.identifier);
+            }
+        }
+        for res in &rm.resources {
+            let existing = current_res.iter().find(|r| r.remote_id.as_deref() == Some(res.remote_id.as_str()));
+            let kept = existing.and_then(|e| {
+                e.local_uri.as_deref().filter(|u| files::own_existing(u).is_some()).or_else(|| Some(e.uri.as_str()).filter(|u| files::own_existing(u).is_some())).map(str::to_string)
+            });
+            db::insert_resource(&ResourceEntity {
+                identifier: existing.map(|e| e.identifier.clone()).unwrap_or_else(uuid),
+                remote_id: Some(res.remote_id.clone()),
+                account_key: self.account_key.clone(),
+                date: res.date,
+                filename: res.filename.clone(),
+                uri: res.uri.clone(),
+                local_uri: kept,
+                mime_type: res.mime_type.clone(),
+                memo_id: Some(local_id.clone()),
+            });
+        }
+        true
+    }
+
+    fn mark_synced(&self, local: &MemoEntity, rm: &RemoteMemo) {
+        let mut s = local.clone();
+        s.remote_id = Some(rm.remote_id.clone());
+        s.date = rm.date;
+        s.needs_sync = false;
+        s.is_deleted = false;
+        s.archived = rm.archived;
+        s.last_synced_at = Some(rm.updated_at.unwrap_or(rm.date));
+        if s.remote_id == local.remote_id && s.date == local.date && !local.needs_sync && !local.is_deleted && s.archived == local.archived && s.last_synced_at == local.last_synced_at {
+            return;
+        }
+        db::insert_memo_if_unchanged(&s, local.last_modified);
+    }
+
+    fn equivalent(&self, local: &MemoEntity, rm: &RemoteMemo) -> bool {
+        if self.remote.supports_location() && local.location != rm.location {
+            return false;
+        }
+        if local.content != rm.content || local.pinned != rm.pinned || local.visibility != rm.visibility || local.archived != rm.archived {
+            return false;
+        }
+        let mut a: Vec<String> = db::memo_resources(&local.identifier, &self.account_key).iter().map(|r| r.remote_id.clone().unwrap_or_else(|| format!("local:{}", r.local_uri.clone().unwrap_or(r.uri.clone())))).collect();
+        let mut b: Vec<String> = rm.resources.iter().map(|r| r.remote_id.clone()).collect();
+        a.sort();
+        b.sort();
+        a == b
+    }
+
+    async fn push_local_resource(&self, id: &str) -> bool {
+        *self.pending_error.lock().unwrap() = None;
+        let Some(r) = db::get_resource(id, &self.account_key) else { return true };
+        if self.ensure_uploaded(&r, None).await.and_then(|x| x.remote_id).is_none() {
+            let mut g = self.pending_error.lock().unwrap();
+            if g.is_none() {
+                *g = Some(t("One or more attachments couldn't be uploaded").into());
+            }
+            return false;
+        }
+        true
+    }
+
+    fn enqueue_push_memo(&self, id: &str) {
+        let id = id.to_string();
+        self.enqueue(t("Couldn't sync a memo"), move |me| Box::pin(async move { me.push_local_memo(&id, false).await }));
+    }
+
+    fn enqueue_push_resource(&self, id: &str) {
+        let id = id.to_string();
+        self.enqueue(t("Couldn't upload an attachment"), move |me| Box::pin(async move { me.push_local_resource(&id).await }));
+    }
+
+    fn enqueue(&self, default_error: &'static str, block: impl FnOnce(Arc<Repo>) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> + Send + 'static) {
+        if self.is_local() || self.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(me) = self.arc() else { return };
+        crate::rt::rt().spawn(async move {
+            let _g = me.op.lock().await;
+            if me.closed.load(Ordering::SeqCst) {
+                return;
+            }
+            me.set_syncing(true);
+            let ok = block(me.clone()).await;
+            if ok {
+                me.set_error(None);
+            } else {
+                let e = me.consume_error().unwrap_or_else(|| default_error.to_string());
+                me.set_error(Some(e));
+            }
+            me.refresh_unsynced();
+            me.set_syncing(false);
+        });
+    }
+
+    /// Autosave: every schedule restarts a short wait and only the last one pushes.
+    fn schedule_deferred(&self, id: &str) {
+        if self.is_local() {
+            return;
+        }
+        let Some(me) = self.arc() else { return };
+        let idc = id.to_string();
+        let h = crate::rt::rt().spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(DEFERRED_PUSH_MS)).await;
+            me.deferred.lock().unwrap().remove(&idc);
+            if db::get_memo(&idc, &me.account_key).map(|m| m.needs_sync).unwrap_or(false) {
+                me.enqueue_push_memo(&idc);
+            }
+        });
+        if let Some(old) = self.deferred.lock().unwrap().insert(id.to_string(), h) {
+            old.abort();
+        }
+    }
+
+    pub fn refresh_unsynced(&self) {
+        let n = db::count_unsynced(&self.account_key);
+        let changed = {
+            let mut s = self.status.lock().unwrap();
+            let c = s.unsynced != n;
+            s.unsynced = n;
+            c
+        };
+        if changed {
+            send(Event::Sync);
+        }
+    }
+
+    fn set_syncing(&self, on: bool) {
+        self.status.lock().unwrap().syncing = on;
+        send(Event::Sync);
+    }
+
+    fn set_error(&self, e: Option<String>) {
+        self.status.lock().unwrap().error = e;
+        send(Event::Sync);
+    }
+
+    fn permanently_delete(&self, id: &str) {
+        if db::get_memo(id, &self.account_key).is_none() {
+            return;
+        }
+        for r in db::memo_resources(id, &self.account_key) {
+            delete_local_file(&r);
+        }
+        db::delete_memo(id);
+    }
+}
+
+/// Strictly after the stored value, so a compare-and-set on lastModified sees every local write.
+fn next_last_modified(existing: &MemoEntity) -> i64 {
+    now_ms().max(existing.last_modified + 1)
+}
+
+fn has_remote_changed(local: &MemoEntity, rm: &RemoteMemo) -> bool {
+    match local.last_synced_at {
+        None => true,
+        Some(ls) => rm.updated_at.unwrap_or(rm.date) != ls,
+    }
+}
+
+fn existing_local_file(r: &ResourceEntity) -> Option<std::path::PathBuf> {
+    r.local_uri.as_deref().and_then(files::own_existing).or_else(|| files::own_existing(&r.uri))
+}
+
+fn delete_local_file(r: &ResourceEntity) {
+    match r.local_uri.as_deref() {
+        Some(u) => files::delete_file(u),
+        None if r.uri.starts_with("file://") => files::delete_file(&r.uri),
+        None => {}
+    }
+}

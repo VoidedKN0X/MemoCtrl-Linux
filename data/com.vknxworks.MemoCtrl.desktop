@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=MemoCtrl
+GenericName=Memos
+Comment=Notes on your Memos server
+Exec=memoctrl %U
+Icon=com.vknxworks.MemoCtrl
+Terminal=false
+Categories=Office;Utility;GTK;
+Keywords=Memos;Notes;Memo;Markdown;
+MimeType=text/plain;text/markdown;image/png;image/jpeg;image/webp;image/gif;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;
+Actions=new-memo;
+
+[Desktop Action new-memo]
+Name=New memo
+Exec=memoctrl --new-memo
