@@ -44,10 +44,6 @@ impl ApiError {
     pub fn is_unauthorized(&self) -> bool {
         matches!(self.status(), 401 | 403)
     }
-    /// Couldn't reach the server at all (not an answer from it).
-    pub fn is_connection(&self) -> bool {
-        matches!(self, ApiError::UnknownHost | ApiError::Refused | ApiError::Timeout | ApiError::Network(_))
-    }
     /// The text shown to the user (friendlyMessage in Loaders.kt).
     pub fn message(&self) -> String {
         match self {
@@ -474,10 +470,10 @@ impl Remote {
         self.v1()?.list_memos_by_filter(filter, page_size, token).await
     }
     /// The server's look-up of a link (Memos 0.29 and newer); None when it can't.
-    pub async fn link_preview(&self, url: &str) -> Option<LinkPreview> {
+    pub async fn link_preview(&self, url: &str) -> Result<Option<LinkPreview>> {
         match self {
             Remote::V1(r) => r.link_preview(url).await,
-            _ => None,
+            _ => Ok(None),
         }
     }
     /// Stays connected and calls [on_change] for every event; returns when the server closes the stream.
@@ -550,7 +546,7 @@ mod live {
             r.update_view(&view.name, "Pinned memos", "pinned == true").await.expect("view update");
             r.delete_view(&view.name).await.expect("view delete");
             let lp = r.link_preview("https://example.com").await;
-            println!("preview {:?}", lp.map(|p| p.title));
+            println!("preview {:?}", lp.map(|p| p.map(|p| p.title)));
             r.update_memo(&m.remote_id, MemoChange { archived: Some(true), ..Default::default() }).await.expect("archive");
             let arch = r.list_archived_memos().await.expect("archived");
             assert!(arch.iter().any(|x| x.remote_id == m.remote_id && x.archived));

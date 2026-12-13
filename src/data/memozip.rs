@@ -517,3 +517,42 @@ mod tests {
         assert_eq!(safe_filename("a/b:c"), "a_b_c");
     }
 }
+
+#[cfg(test)]
+mod round_trip {
+    use super::*;
+    use crate::api::{Remote, User};
+
+    #[test]
+    fn export_and_import() {
+        let dir = std::env::temp_dir().join(format!("memoctrl-zip-test-{}", std::process::id()));
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", dir.join("data"));
+            std::env::set_var("XDG_CACHE_HOME", dir.join("cache"));
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = Repo::new(Remote::Local, "memos:local:a".into(), User::default());
+        let pic = dir.join("pic.png");
+        std::fs::write(&pic, b"not really a png").unwrap();
+        let r = a.create_resource("pic.png", Some("image/png"), &pic, None).unwrap();
+        a.create_memo("First #zip", Visibility::Public, &[r], false, Some(Location { placeholder: "Here".into(), latitude: 50.0, longitude: 4.0 }), Some(1_700_000_000_000), true, false);
+        a.create_memo("Second, archived", Visibility::Private, &[], false, None, Some(1_700_000_100_000), false, true);
+        let out = dir.join("export.zip");
+        let res = crate::rt::rt().block_on(export(a.clone(), None, None, "alex".into(), "Alex".into(), out.clone(), Arc::new(AtomicBool::new(false)), |_, _| {})).unwrap();
+        assert_eq!((res.memos, res.attachments, res.missing), (2, 1, 0));
+        let b = Repo::new(Remote::Local, "memos:local:b".into(), User::default());
+        let plan = read(&out, &b, &AtomicBool::new(false)).unwrap();
+        assert!(plan.memos_format);
+        assert_eq!((plan.memos.len(), plan.attachments(), plan.existing), (2, 1, 0));
+        assert_eq!(import_plan(&plan, &b, &AtomicBool::new(false), |_, _| {}), 2);
+        let mine = b.list_memos();
+        assert_eq!(mine.len(), 1);
+        assert!(mine[0].pinned && mine[0].visibility == Visibility::Public && mine[0].resources.len() == 1 && mine[0].location.is_some() && mine[0].date == 1_700_000_000_000);
+        assert_eq!(b.list_archived().len(), 1);
+        // The same file again: everything is already there.
+        let again = read(&out, &b, &AtomicBool::new(false)).unwrap();
+        assert_eq!((again.memos.len(), again.existing), (0, 2));
+        again.discard();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

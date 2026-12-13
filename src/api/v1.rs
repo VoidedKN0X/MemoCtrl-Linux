@@ -177,7 +177,6 @@ pub struct MemosV1 {
     /// "users/1"; empty while signing in, before the user is known.
     user_name: String,
     hint_unversioned: Option<bool>,
-    version_hint: Option<String>,
     admin: tokio::sync::Mutex<Option<bool>>,
     reactions: Mutex<Option<Vec<String>>>,
     views_segment: Mutex<Option<&'static str>>,
@@ -211,7 +210,6 @@ impl MemosV1 {
             token: token.filter(|t| !t.trim().is_empty()),
             user_name: user_name.to_string(),
             hint_unversioned: unversioned_since(version_hint.as_deref()),
-            version_hint,
             admin: tokio::sync::Mutex::new(None),
             reactions: Mutex::new(None),
             views_segment: Mutex::new(views),
@@ -881,9 +879,10 @@ impl MemosV1 {
         Ok((p.memos.into_iter().map(|m| self.convert(m)).collect(), next))
     }
 
-    pub async fn link_preview(&self, url: &str) -> Option<LinkPreview> {
+    /// None when the server has nothing to show; Err when it couldn't be asked (offline).
+    pub async fn link_preview(&self, url: &str) -> Result<Option<LinkPreview>> {
         if !*self.has_link_previews.lock().unwrap() {
-            return None;
+            return Ok(None);
         }
         #[derive(Deserialize, Default)]
         #[serde(default)]
@@ -901,19 +900,20 @@ impl MemosV1 {
             .await;
         let m = match r {
             Ok(m) => m,
-            Err(e) => {
+            Err(e @ ApiError::Api { .. }) => {
                 if matches!(e.status(), 404 | 405 | 501) {
                     *self.has_link_previews.lock().unwrap() = false;
                 }
-                return None;
+                return Ok(None);
             }
+            Err(e) => return Err(e),
         };
         let title = m.title.unwrap_or_default().trim().to_string();
         let description = m.description.unwrap_or_default().trim().to_string();
         if title.is_empty() && description.is_empty() {
-            return None;
+            return Ok(None);
         }
-        Some(LinkPreview { url: url.into(), title, description, image: m.image.unwrap_or_default().trim().to_string() })
+        Ok(Some(LinkPreview { url: url.into(), title, description, image: m.image.unwrap_or_default().trim().to_string() }))
     }
 
     pub async fn watch_changes(&self, on_connected: impl Fn() + Send, on_change: impl Fn() + Send) -> Result<()> {
@@ -952,9 +952,6 @@ impl MemosV1 {
         }
     }
 
-    pub fn version_hint(&self) -> Option<&str> {
-        self.version_hint.as_deref()
-    }
 }
 
 /// The attachment body: [prefix], the file as base64 in pieces, [suffix].

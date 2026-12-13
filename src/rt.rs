@@ -40,20 +40,3 @@ where
 pub fn spawn_local<F: Future<Output = ()> + 'static>(fut: F) {
     gtk::glib::MainContext::default().spawn_local(fut);
 }
-
-/// Aborts the Tokio task it owns when dropped.
-pub struct TaskGuard(Option<tokio::task::JoinHandle<()>>);
-
-impl TaskGuard {
-    pub fn from_handle(h: tokio::task::JoinHandle<()>) -> Self {
-        Self(Some(h))
-    }
-}
-
-impl Drop for TaskGuard {
-    fn drop(&mut self) {
-        if let Some(h) = self.0.take() {
-            h.abort();
-        }
-    }
-}

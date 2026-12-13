@@ -1,0 +1,22 @@
+{
+ "Certificate password": "Passwort des Zertifikats",
+ "Checking…": "Wird geprüft…",
+ "Copied": "Kopiert",
+ "Couldn't open the certificate. Is the password right?": "Das Zertifikat konnte nicht geöffnet werden. Stimmt das Passwort?",
+ "Couldn't save your login in the keyring.": "Deine Anmeldung konnte nicht im Schlüsselbund gespeichert werden.",
+ "For servers behind a proxy that asks for one (mutual TLS). The certificate stays in the keyring": "Für Server hinter einem Proxy, der eines verlangt (Mutual TLS). Das Zertifikat bleibt im Schlüsselbund",
+ "GOOGLE-FREE · TELEMETRY-FREE · ARM64": "OHNE GOOGLE · OHNE TELEMETRIE · ARM64",
+ "Leave empty if the file has no password.": "Leer lassen, wenn die Datei kein Passwort hat.",
+ "Link copied": "Link kopiert",
+ "MemoCtrl always syncs when you open it. Background sync also runs now and then while it's closed (it keeps running in the background and starts when you log in). It doesn't run while MemoCtrl is locked with the app lock.": "MemoCtrl synchronisiert immer, wenn du es öffnest. Die Hintergrund-Synchronisierung läuft auch ab und zu, wenn es geschlossen ist (es läuft im Hintergrund weiter und startet bei der Anmeldung). Sie läuft nicht, solange MemoCtrl mit der App-Sperre gesperrt ist.",
+ "MemoCtrl won't send it anymore. It stays in the file you picked it from.": "MemoCtrl sendet es nicht mehr mit. Es bleibt in der Datei, aus der du es gewählt hast.",
+ "The file needs both the certificate and its private key.": "Die Datei braucht das Zertifikat und seinen privaten Schlüssel.",
+ "Use": "Verwenden",
+ "Yesterday": "Gestern",
+ "{n} day ago": "vor {n} Tag",
+ "{n} days ago": "vor {n} Tagen",
+ "{n} hour ago": "vor {n} Stunde",
+ "{n} hours ago": "vor {n} Stunden",
+ "{n} minute ago": "vor {n} Minute",
+ "{n} minutes ago": "vor {n} Minuten"
+}

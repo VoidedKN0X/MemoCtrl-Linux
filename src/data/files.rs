@@ -41,12 +41,6 @@ pub fn save_file(account: &str, src: &Path, filename: &str) -> std::io::Result<S
     Ok(file_uri(&target))
 }
 
-pub fn save_bytes(account: &str, bytes: &[u8], filename: &str) -> std::io::Result<String> {
-    let target = account_dir(account).join(safe_name(filename));
-    std::fs::write(&target, bytes)?;
-    Ok(file_uri(&target))
-}
-
 /// Whether [p] is inside the attachments folder, i.e. a file MemoCtrl wrote itself.
 pub fn is_own_file(p: &Path) -> bool {
     match (p.canonicalize(), root().canonicalize()) {

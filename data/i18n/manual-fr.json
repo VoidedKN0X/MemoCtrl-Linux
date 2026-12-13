@@ -1,0 +1,22 @@
+{
+ "Certificate password": "Mot de passe du certificat",
+ "Checking…": "Vérification…",
+ "Copied": "Copié",
+ "Couldn't open the certificate. Is the password right?": "Impossible d'ouvrir le certificat. Le mot de passe est-il correct ?",
+ "Couldn't save your login in the keyring.": "Impossible d'enregistrer votre connexion dans le trousseau.",
+ "For servers behind a proxy that asks for one (mutual TLS). The certificate stays in the keyring": "Pour les serveurs derrière un proxy qui en demande un (TLS mutuel). Le certificat reste dans le trousseau",
+ "GOOGLE-FREE · TELEMETRY-FREE · ARM64": "SANS GOOGLE · SANS TÉLÉMÉTRIE · ARM64",
+ "Leave empty if the file has no password.": "Laissez vide si le fichier n'a pas de mot de passe.",
+ "Link copied": "Lien copié",
+ "MemoCtrl always syncs when you open it. Background sync also runs now and then while it's closed (it keeps running in the background and starts when you log in). It doesn't run while MemoCtrl is locked with the app lock.": "MemoCtrl se synchronise toujours à l'ouverture. La synchronisation en arrière-plan a aussi lieu de temps en temps quand l'app est fermée (elle continue en arrière-plan et démarre à votre connexion). Elle ne se fait pas tant que MemoCtrl est verrouillée par le verrouillage de l'app.",
+ "MemoCtrl won't send it anymore. It stays in the file you picked it from.": "MemoCtrl ne l'enverra plus. Il reste dans le fichier d'où vous l'avez choisi.",
+ "The file needs both the certificate and its private key.": "Le fichier doit contenir le certificat et sa clé privée.",
+ "Use": "Utiliser",
+ "Yesterday": "Hier",
+ "{n} day ago": "il y a {n} jour",
+ "{n} days ago": "il y a {n} jours",
+ "{n} hour ago": "il y a {n} heure",
+ "{n} hours ago": "il y a {n} heures",
+ "{n} minute ago": "il y a {n} minute",
+ "{n} minutes ago": "il y a {n} minutes"
+}

@@ -1,3 +1,249 @@
 // SPDX-License-Identifier: GPL-3.0-only
+//! The Tags tab (TagsScreen.kt): how much you've written, a heatmap of the days you wrote, and every tag
+//! you use. Long-press a tag to rename or delete it in every memo (also offline).
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::glib;
+
+use crate::data::db::MemoEntity;
+use crate::data::{accounts, markdown};
+use crate::events::Event;
+use crate::i18n::{f, plural, t};
+use crate::rt;
+use crate::ui::widgets::*;
 use crate::ui::window::Window;
-pub fn view(_win: &Window) -> gtk::Widget { use gtk::prelude::*; gtk::Box::new(gtk::Orientation::Vertical, 0).upcast() }
+
+pub fn view(win: &Window) -> gtk::Widget {
+    let col = vbox(10);
+    col.set_margin_start(12);
+    col.set_margin_end(12);
+    col.set_margin_top(8);
+    col.set_margin_bottom(110);
+    let reload = {
+        let (w, col) = (win.clone(), col.clone());
+        move || {
+            let Some(s) = accounts::active() else { return };
+            let memos = s.repo.list_memos();
+            clear(&col);
+            let mut counts: HashMap<String, usize> = HashMap::new();
+            for m in &memos {
+                for tg in markdown::extract_tags(&m.content) {
+                    *counts.entry(tg).or_default() += 1;
+                }
+            }
+            let mut tags: Vec<(String, usize)> = counts.into_iter().collect();
+            tags.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+            let start = s.account.to_user().start_date;
+            let days = (crate::util::today() - crate::util::local_day(start)).max(0);
+            // The one big number: how many memos you've written.
+            let hero = vbox(2);
+            hero.add_css_class("hero-ring");
+            hero.append(&gtk::Label::builder().label(memos.len().to_string()).css_classes(["hero-number"]).xalign(0.0).build());
+            hero.append(&ctrl_label(&plural(memos.len() as i64, "Memo", "Memos", &[])));
+            col.append(&hero);
+            let stats = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(10).homogeneous(true).build();
+            stats.append(&stat_card(&tags.len().to_string(), &plural(tags.len() as i64, "Tag", "Tags", &[])));
+            stats.append(&stat_card(&days.to_string(), &plural(days, "Day", "Days", &[])));
+            col.append(&stats);
+            let card = vbox(0);
+            card.add_css_class("ctrl-card");
+            card.append(&heatmap(&memos));
+            col.append(&card);
+            if tags.is_empty() {
+                let l = label(t("No tags yet. Add one to a memo by writing #something."), &["dim-label"]);
+                l.set_margin_start(4);
+                l.set_margin_top(16);
+                col.append(&l);
+            } else {
+                let g = group(Some(t("Tags")), None);
+                for (tag, n) in tags {
+                    let r = adw::ActionRow::builder().title(glib::markup_escape_text(&format!("#{tag}"))).activatable(true).build();
+                    r.add_prefix(&gtk::Image::from_icon_name("memoctrl-tag-symbolic"));
+                    r.add_suffix(&gtk::Label::builder().label(plural(n as i64, "{n} memo", "{n} memos", &[]).to_uppercase()).css_classes(["mono-strong", "dim-label"]).build());
+                    let (w2, tg) = (w.clone(), tag.clone());
+                    r.connect_activated(move |_| w2.push(&crate::ui::memos::tag_page(&w2, &tg)));
+                    let (w3, tg) = (w.clone(), tag.clone());
+                    on_long_press(&r, move || tag_actions(&w3, &tg));
+                    g.add(&r);
+                }
+                col.append(&g);
+            }
+        }
+    };
+    let reload = Rc::new(reload);
+    {
+        let r = reload.clone();
+        glib::idle_add_local_once(move || r());
+    }
+    let sc = scrolled(&col);
+    let r = reload.clone();
+    win.on(Event::Db, &sc, move || r());
+    sc.upcast()
+}
+
+fn stat_card(value: &str, name: &str) -> gtk::Widget {
+    let c = vbox(10);
+    c.add_css_class("ctrl-card");
+    c.append(&ctrl_label(name));
+    c.append(&gtk::Label::builder().label(value).css_classes(["readout"]).xalign(0.0).build());
+    c.upcast()
+}
+
+/// The first day of the week where the phone's language puts it (Monday, or Sunday for English).
+fn first_weekday() -> i64 {
+    if crate::i18n::lang() == "en" && glib::language_names().iter().any(|l| l.starts_with("en_US") || l.starts_with("en_CA")) { 7 } else { 1 }
+}
+
+fn day_name(weekday: i64) -> String {
+    // 2024-01-01 was a Monday.
+    let d = glib::DateTime::from_local(2024, 1, (weekday as i32).clamp(1, 7), 12, 0, 0.0).ok();
+    d.and_then(|d| d.format("%a").ok()).map(|s| s.to_uppercase()).unwrap_or_default()
+}
+
+/// A square per day, weeks as columns, today at the bottom right. Darker means more memos that day.
+fn heatmap(memos: &[MemoEntity]) -> gtk::Widget {
+    let mut counts: HashMap<i64, usize> = HashMap::new();
+    for m in memos {
+        *counts.entry(crate::util::local_day(m.date)).or_default() += 1;
+    }
+    let first = first_weekday();
+    let row = hbox(6);
+    let names = vbox(0);
+    names.set_homogeneous(true);
+    for i in [0, 3, 6] {
+        let wd = (first - 1 + i) % 7 + 1;
+        names.append(&gtk::Label::builder().label(day_name(wd)).css_classes(["ctrl-label"]).xalign(0.0).valign(gtk::Align::Center).build());
+        if i != 6 {
+            names.append(&gtk::Box::new(gtk::Orientation::Vertical, 0));
+            names.append(&gtk::Box::new(gtk::Orientation::Vertical, 0));
+        }
+    }
+    row.append(&names);
+    let area = gtk::DrawingArea::builder().hexpand(true).content_height(118).build();
+    let today = crate::util::today();
+    let week_start = today - ((crate::util::weekday(today) - first).rem_euclid(7));
+    let dark_check = area.clone();
+    area.set_draw_func(move |_, cr, w, h| {
+        let gap = 3.0;
+        let cell = (h as f64 - gap * 6.0) / 7.0;
+        let columns = (((w as f64) + gap) / (cell + gap)).floor().max(1.0) as i64;
+        let total = columns as f64 * cell + (columns - 1) as f64 * gap;
+        let left = w as f64 - total;
+        let dark = adw::StyleManager::default().is_dark();
+        let pink = (244.0 / 255.0, 114.0 / 255.0, 182.0 / 255.0);
+        let deep = (190.0 / 255.0, 24.0 / 255.0, 93.0 / 255.0);
+        let empty = if dark { (0x1A as f64 / 255.0, 0x1B as f64 / 255.0, 0x1F as f64 / 255.0) } else { (0xE9 as f64 / 255.0, 0xEB as f64 / 255.0, 0xEF as f64 / 255.0) };
+        for col in 0..columns {
+            let offset = columns - 1 - col;
+            for r in 0..7 {
+                let day = week_start - offset * 7 + r;
+                if day > today {
+                    continue;
+                }
+                let n = counts.get(&day).copied().unwrap_or(0);
+                let (c, a) = match (n, dark) {
+                    (0, _) => (empty, 1.0),
+                    (1, true) => (pink, 0.30),
+                    (2, true) => (pink, 0.52),
+                    (3..=4, true) => (pink, 0.76),
+                    (_, true) => (pink, 1.0),
+                    (1, false) => (pink, 0.40),
+                    (2, false) => (pink, 0.70),
+                    (3..=4, false) => (pink, 1.0),
+                    (_, false) => (deep, 1.0),
+                };
+                let x = left + col as f64 * (cell + gap);
+                let y = r as f64 * (cell + gap);
+                rounded(cr, x, y, cell, cell, cell * 0.2);
+                cr.set_source_rgba(c.0, c.1, c.2, a);
+                let _ = cr.fill();
+                if day == today {
+                    rounded(cr, x + 0.5, y + 0.5, cell - 1.0, cell - 1.0, cell * 0.2);
+                    let fg = if dark { 0.96 } else { 0.07 };
+                    cr.set_source_rgb(fg, fg, fg);
+                    cr.set_line_width(1.0);
+                    let _ = cr.stroke();
+                }
+            }
+        }
+    });
+    adw::StyleManager::default().connect_dark_notify(move |_| dark_check.queue_draw());
+    row.append(&area);
+    row.upcast()
+}
+
+pub fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    use std::f64::consts::PI;
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI / 2.0, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI / 2.0);
+    cr.arc(x + r, y + h - r, r, PI / 2.0, PI);
+    cr.arc(x + r, y + r, r, PI, 1.5 * PI);
+    cr.close_path();
+}
+
+/// Long-press a tag: rename it or delete it. Both say first how many memos change, and work offline.
+pub fn tag_actions(win: &Window, tag: &str) {
+    let Some(s) = accounts::active() else { return };
+    let n = s.repo.count_memos_with_tag(tag);
+    let tg = tag.to_string();
+    let (w1, t1) = (win.clone(), tg.clone());
+    let (w2, t2) = (win.clone(), tg.clone());
+    let (w3, t3) = (win.clone(), tg.clone());
+    action_sheet(
+        win.widget(),
+        &format!("#{tag}"),
+        Some(&plural(n as i64, "{n} memo", "{n} memos", &[])),
+        vec![
+            // "Show memos" goes to the tag's memos, like a tap.
+            SheetAction::new(t("Show memos"), "memoctrl-tag-symbolic", move || w1.push(&crate::ui::memos::tag_page(&w1, &t1))),
+            SheetAction::new(t("Rename"), "document-edit-symbolic", move || rename(&w2, &t2, n)),
+            SheetAction::danger(t("Delete tag"), "user-trash-symbolic", move || delete(&w3, &t3, n)),
+        ],
+    );
+}
+
+fn rename(win: &Window, tag: &str, n: usize) {
+    let (w, tg) = (win.clone(), tag.to_string());
+    text_input_dialog(win.widget(), &f("Rename #{tag}", &[("tag", &tag)]), t("New name"), t("Next"), tag, move |typed| {
+        let Some(clean) = markdown::clean_tag_name(&typed) else {
+            w.toast(t("A tag can't be empty or have spaces or #"));
+            return;
+        };
+        if clean == tg {
+            return;
+        }
+        let d = adw::AlertDialog::new(Some(&f("#{old} → #{new}", &[("old", &tg), ("new", &clean)])), Some(&plural(n as i64, "{n} memo has #{old}. It's changed to #{new}, and so are sub-tags like #{old}/…. The change syncs to your server like any edit, also if you're offline now.", "{n} memos have #{old}. They're changed to #{new}, and so are sub-tags like #{old}/…. The change syncs to your server like any edit, also if you're offline now.", &[("old", &tg), ("new", &clean)])));
+        d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Rename"))]);
+        d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+        d.set_response_enabled("ok", n > 0);
+        let (w2, tg2) = (w.clone(), tg.clone());
+        d.connect_response(None, move |_, r| {
+            if r != "ok" {
+                return;
+            }
+            let Some(s) = accounts::active() else { return };
+            let (old, new) = (tg2.clone(), clean.clone());
+            w2.toast(&plural(n as i64, "Renamed to #{new} in {n} memo", "Renamed to #{new} in {n} memos", &[("new", &new)]));
+            rt::rt().spawn(async move {
+                s.repo.rename_tag(&old, Some(&new)).await;
+            });
+        });
+        d.present(Some(w.widget()));
+    });
+}
+
+fn delete(win: &Window, tag: &str, n: usize) {
+    let (w, tg) = (win.clone(), tag.to_string());
+    confirm(win.widget(), &f("Delete #{tag}?", &[("tag", &tag)]), &plural(n as i64, "#{tag} (and its sub-tags) is taken out of the text of {n} memo. The memo itself stays. The change syncs to your server like any edit.", "#{tag} (and its sub-tags) is taken out of the text of {n} memos. The memos themselves stay. The change syncs to your server like any edit.", &[("tag", &tag)]), t("Delete tag"), true, move || {
+        let Some(s) = accounts::active() else { return };
+        w.toast(&plural(n as i64, "Removed #{tag} from {n} memo", "Removed #{tag} from {n} memos", &[("tag", &tg)]));
+        let old = tg.clone();
+        rt::rt().spawn(async move {
+            s.repo.rename_tag(&old, None).await;
+        });
+    });
+}

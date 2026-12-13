@@ -132,13 +132,6 @@ impl Window {
     pub fn set_select_tab(&self, f: Rc<dyn Fn(&str)>) {
         self.0.select_tab.replace(Some(f));
     }
-    pub fn select_tab(&self, name: &str) {
-        let f = self.0.select_tab.borrow().clone();
-        if let Some(f) = f {
-            f(name);
-        }
-    }
-
     // ---------- Changes ----------
 
     /// [f] runs on every [event] while [w] is alive.

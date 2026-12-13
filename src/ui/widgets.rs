@@ -131,13 +131,6 @@ pub fn switch_row(title: &str, subtitle: Option<&str>, icon_name: Option<&str>, 
     r
 }
 
-/// Sets a switch without calling its handler.
-pub fn set_quietly(r: &adw::SwitchRow, on: bool) {
-    r.set_widget_name("quiet");
-    r.set_active(on);
-    r.set_widget_name("");
-}
-
 /// A choice from a list (GroupChoice): shows the current one, picks from a popover list.
 pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, String)>, selected: Option<T>, icon_name: Option<&str>, on: impl Fn(T) + 'static) -> adw::ComboRow {
     let names: Vec<&str> = options.iter().map(|(_, n)| n.as_str()).collect();
@@ -157,57 +150,6 @@ pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, 
     r
 }
 
-/// A row of filter chips (toggle buttons), one selected.
-pub fn chips<T: Clone + PartialEq + 'static>(items: Vec<(T, String)>, selected: Option<T>, on: impl Fn(T) + 'static) -> gtk::ScrolledWindow {
-    let b = chip_row(items, selected, on);
-    gtk::ScrolledWindow::builder().child(&b).vscrollbar_policy(gtk::PolicyType::Never).hscrollbar_policy(gtk::PolicyType::External).propagate_natural_height(true).build()
-}
-
-/// The chips without their own scrolling.
-pub fn chip_row<T: Clone + PartialEq + 'static>(items: Vec<(T, String)>, selected: Option<T>, on: impl Fn(T) + 'static) -> gtk::Box {
-    let b = hbox(8);
-    let on = Rc::new(on);
-    let mut first: Option<gtk::ToggleButton> = None;
-    for (v, name) in items {
-        let tb = gtk::ToggleButton::builder().label(&name).css_classes(["chip"]).build();
-        if let Some(f) = &first {
-            tb.set_group(Some(f));
-        } else {
-            first = Some(tb.clone());
-        }
-        tb.set_active(selected.as_ref() == Some(&v));
-        let on = on.clone();
-        tb.connect_toggled(move |b| {
-            if b.is_active() {
-                on(v.clone());
-            }
-        });
-        b.append(&tb);
-    }
-    b
-}
-
-pub fn pill(text: &str, suggested: bool, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
-    let b = gtk::Button::builder().label(text).css_classes(["pill"]).build();
-    if suggested {
-        b.add_css_class("suggested-action");
-    }
-    b.connect_clicked(on);
-    b
-}
-
-pub fn button(text: &str, icon_name: Option<&str>, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
-    let b = match icon_name {
-        Some(i) => {
-            let c = adw::ButtonContent::builder().label(text).icon_name(i).build();
-            gtk::Button::builder().child(&c).build()
-        }
-        None => gtk::Button::with_label(text),
-    };
-    b.connect_clicked(on);
-    b
-}
-
 pub fn flat(text: &str, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
     let b = gtk::Button::builder().label(text).css_classes(["flat"]).build();
     b.connect_clicked(on);
@@ -217,23 +159,6 @@ pub fn flat(text: &str, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
 /// A box of buttons that wraps to the next line.
 pub fn flow() -> gtk::FlowBox {
     gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(8).row_spacing(8).homogeneous(false).max_children_per_line(4).build()
-}
-
-pub fn code(text: &str, remove: bool) -> gtk::Label {
-    let l = label(text, &["code"]);
-    if remove {
-        l.add_css_class("remove");
-    }
-    l.set_selectable(true);
-    l
-}
-
-pub fn spinner() -> adw::Spinner {
-    let s = adw::Spinner::new();
-    s.set_size_request(32, 32);
-    s.set_halign(gtk::Align::Center);
-    s.set_margin_top(32);
-    s
 }
 
 pub fn empty(icon_name: &str, title: &str, body: &str) -> adw::StatusPage {
@@ -268,11 +193,6 @@ pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk
     d
 }
 
-pub fn entry_row(title: &str, text: &str) -> adw::EntryRow {
-    let e = adw::EntryRow::builder().title(title).text(text).build();
-    e
-}
-
 /// A multi-line text field with a title and a note below (the view filter).
 pub fn text_area(text: &str, mono: bool, min_lines: i32) -> (gtk::Frame, gtk::TextView) {
     let tv = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).top_margin(10).bottom_margin(10).left_margin(12).right_margin(12).accepts_tab(false).build();
@@ -301,15 +221,6 @@ pub fn copy(text: &str) {
     if let Some(d) = gtk::gdk::Display::default() {
         d.clipboard().set_text(text);
     }
-}
-
-/// A short label that never wraps (numbers next to a row).
-pub fn nowrap(text: &str, classes: &[&str]) -> gtk::Label {
-    let l = gtk::Label::new(Some(text));
-    for c in classes {
-        l.add_css_class(c);
-    }
-    l
 }
 
 /// For checking flows on a device: MEMOCTRL_AUTO=ok answers the next dialog with "ok" after 3 seconds.

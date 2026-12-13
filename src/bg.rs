@@ -150,10 +150,6 @@ pub fn set_foreground(on: bool) {
     live_refresh();
 }
 
-pub fn live_connected() -> bool {
-    CONNECTED.load(Ordering::SeqCst)
-}
-
 /// Opens or closes the event stream to match the session, the setting and whether the window is in front.
 pub fn live_refresh() {
     let session = accounts::active();

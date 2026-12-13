@@ -84,7 +84,7 @@ pub fn memo_header(time: &str, pinned: bool, unsynced: bool, visibility: Option<
     let row = hbox(8);
     row.set_margin_top(if menu.is_none() { 10 } else { 0 });
     row.set_margin_bottom(if menu.is_none() { 4 } else { 0 });
-    let tl = gtk::Label::builder().label(time.to_uppercase()).css_classes(["memo-time"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    let tl = gtk::Label::builder().label(time.to_uppercase()).css_classes(["memo-time"]).build();
     row.append(&tl);
     if let Some(a) = author {
         row.append(&gtk::Label::builder().label(format!("@{a}")).css_classes(["memo-author"]).ellipsize(gtk::pango::EllipsizeMode::End).build());
@@ -430,6 +430,8 @@ const PAGE: usize = 40;
 pub struct MemoList {
     pub scroller: gtk::ScrolledWindow,
     pub list: gtk::Box,
+    /// Shown after the cards (the archive's search results).
+    pub footer: gtk::Box,
     cards: RefCell<HashMap<String, (String, gtk::Widget)>>,
     shown: Cell<usize>,
     memos: RefCell<Vec<MemoEntity>>,
@@ -444,10 +446,14 @@ impl MemoList {
     pub fn new(win: &Window, bottom_space: i32) -> Rc<MemoList> {
         let list = vbox(0);
         list.set_margin_top(4);
-        list.set_margin_bottom(bottom_space);
-        let clamp = adw::Clamp::builder().maximum_size(720).child(&list).build();
+        let footer = vbox(0);
+        let wrap = vbox(0);
+        wrap.set_margin_bottom(bottom_space);
+        wrap.append(&list);
+        wrap.append(&footer);
+        let clamp = adw::Clamp::builder().maximum_size(720).child(&wrap).build();
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build();
-        let me = Rc::new(MemoList { scroller, list, cards: RefCell::new(HashMap::new()), shown: Cell::new(PAGE), memos: RefCell::new(vec![]), win: win.clone() });
+        let me = Rc::new(MemoList { scroller, list, footer, cards: RefCell::new(HashMap::new()), shown: Cell::new(PAGE), memos: RefCell::new(vec![]), win: win.clone() });
         let weak = Rc::downgrade(&me);
         me.scroller.connect_edge_reached(move |_, pos| {
             if pos == gtk::PositionType::Bottom {

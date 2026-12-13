@@ -85,10 +85,6 @@ impl Repo {
         !self.is_local()
     }
 
-    pub fn user(&self) -> User {
-        self.user.lock().unwrap().clone()
-    }
-
     pub fn status(&self) -> SyncStatus {
         self.status.lock().unwrap().clone()
     }
@@ -638,11 +634,13 @@ impl Repo {
         copy.last_synced_at = None;
         copy.last_modified = now_ms();
         db::insert_memo(&copy);
+        // The copy gets its own copies of the files: an attachment on the server belongs to one memo
+        // only, so they're uploaded again. A file that's only on the server stays with the server's memo.
         for r in db::memo_resources(&local.identifier, &self.account_key) {
-            let mut c = r.clone();
-            c.identifier = uuid();
-            c.memo_id = Some(copy.identifier.clone());
-            db::insert_resource(&c);
+            let Some(file) = existing_local_file(&r) else { continue };
+            let id = uuid();
+            let Ok(uri) = files::save_file(&self.account_key, &file, &format!("{id}_{}", r.filename)) else { continue };
+            db::insert_resource(&ResourceEntity { identifier: id, remote_id: None, uri: uri.clone(), local_uri: Some(uri), memo_id: Some(copy.identifier.clone()), ..r });
         }
         self.apply_remote(rm, Some(&local.identifier), false, None);
         self.push_local_memo(&copy.identifier, true).await
@@ -914,5 +912,138 @@ fn delete_local_file(r: &ResourceEntity) {
         Some(u) => files::delete_file(u),
         None if r.uri.starts_with("file://") => files::delete_file(&r.uri),
         None => {}
+    }
+}
+
+/// Against a running Memos server, like the API test in api/mod.rs:
+/// `MEMOS_TEST_URL=… MEMOS_TEST_USER=… MEMOS_TEST_PASS=… cargo test live_sync -- --ignored`
+#[cfg(test)]
+mod live_sync {
+    use super::*;
+    use crate::api::{v1::MemosV1, MemoChange};
+
+    #[test]
+    #[ignore]
+    fn live_sync() {
+        let dir = std::env::temp_dir().join(format!("memoctrl-sync-test-{}", std::process::id()));
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", dir.join("data"));
+            std::env::set_var("XDG_CACHE_HOME", dir.join("cache"));
+        }
+        let url = std::env::var("MEMOS_TEST_URL").expect("MEMOS_TEST_URL");
+        let user = std::env::var("MEMOS_TEST_USER").unwrap();
+        let pass = std::env::var("MEMOS_TEST_PASS").unwrap();
+        crate::api::allow_cleartext(&url);
+        let rt = crate::rt::rt();
+        rt.block_on(async {
+            let anon = MemosV1::new(&url, None, "", None);
+            let tok = anon.create_token_with_password(&user, &pass, "sync test").await.unwrap();
+            let me = MemosV1::new(&url, Some(tok.token.clone()), "", None).me().await.unwrap();
+            let remote = Remote::V1(Arc::new(MemosV1::new(&url, Some(tok.token.clone()), &me.name, Some("0.31.0".into()))));
+            // Leftovers of an earlier run.
+            for x in remote.list_memos().await.unwrap() {
+                if x.content.contains("#synctest") || x.content.contains("#synced") {
+                    remote.delete_memo(&x.remote_id).await.unwrap();
+                }
+            }
+            let repo = Repo::new(remote.clone(), format!("memos:{url}:{}", me.name), User::default());
+            repo.sync().await.expect("first sync");
+            let before = repo.list_memos().len();
+            // A memo written on the phone gets to the server.
+            let f = dir.join("note.txt");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&f, b"attached").unwrap();
+            let r = repo.create_resource("note.txt", Some("text/plain"), &f, None).unwrap();
+            let m = repo.create_memo("Written offline #synctest", Visibility::Private, &[r], false, None, None, true, false);
+            repo.sync().await.expect("sync 2");
+            let m = repo.get_memo(&m.identifier).unwrap();
+            assert!(!m.needs_sync, "pushed");
+            let rid = m.remote_id.clone().unwrap();
+            let on_server = remote.get_memo(&rid).await.unwrap();
+            assert!(on_server.pinned && on_server.resources.len() == 1 && on_server.content.contains("offline"));
+            // A change on the server comes to the phone.
+            remote.update_memo(&rid, MemoChange { content: Some("Changed on the server #synctest".into()), ..Default::default() }).await.unwrap();
+            repo.sync().await.unwrap();
+            assert_eq!(repo.get_memo(&m.identifier).unwrap().content, "Changed on the server #synctest");
+            // Both sides changed: the server wins and the phone's text becomes a new memo.
+            tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+            repo.update_memo(&m.identifier, MemoEdit { content: Some("Phone edit #synctest".into()), ..Default::default() }, true).unwrap();
+            remote.update_memo(&rid, MemoChange { content: Some("Server edit #synctest".into()), ..Default::default() }).await.unwrap();
+            repo.sync().await.unwrap();
+            let texts: Vec<String> = repo.list_memos().into_iter().filter(|x| x.content.contains("#synctest")).map(|x| x.content).collect();
+            println!("after conflict: {texts:?}");
+            assert!(texts.contains(&"Server edit #synctest".to_string()) && texts.contains(&"Phone edit #synctest".to_string()));
+            // Rename a tag everywhere, then delete the memos.
+            assert_eq!(repo.rename_tag("synctest", Some("synced")).await, 2);
+            repo.sync().await.unwrap();
+            let server_list = remote.list_memos().await.unwrap();
+            assert_eq!(server_list.iter().filter(|x| x.content.contains("#synced")).count(), 2);
+            for x in repo.list_memos().into_iter().filter(|x| x.content.contains("#synced")) {
+                repo.delete_memo(&x.identifier);
+            }
+            repo.sync().await.unwrap();
+            assert_eq!(remote.list_memos().await.unwrap().iter().filter(|x| x.content.contains("#synced")).count(), 0);
+            assert_eq!(repo.list_memos().len(), before);
+            assert_eq!(repo.status().unsynced, 0);
+            // Archive and restore.
+            let first = repo.list_memos()[0].clone();
+            repo.archive_memo(&first.identifier);
+            repo.sync().await.unwrap();
+            assert!(remote.list_archived_memos().await.unwrap().iter().any(|x| Some(&x.remote_id) == first.remote_id.as_ref()));
+            repo.restore_memo(&first.identifier);
+            repo.sync().await.unwrap();
+            remote.revoke_token(tok.id.as_deref().unwrap()).await.unwrap();
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Against a Memos 0.21 server (or a stand-in for one): `MEMOS_TEST_V0_URL=… cargo test live_v0 -- --ignored`
+#[cfg(test)]
+mod live_v0 {
+    use super::*;
+    use crate::api::v0::MemosV0;
+
+    #[test]
+    #[ignore]
+    fn live_v0() {
+        let dir = std::env::temp_dir().join(format!("memoctrl-v0-test-{}", std::process::id()));
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", dir.join("data"));
+            std::env::set_var("XDG_CACHE_HOME", dir.join("cache"));
+        }
+        let url = std::env::var("MEMOS_TEST_V0_URL").expect("MEMOS_TEST_V0_URL");
+        crate::api::allow_cleartext(&url);
+        crate::rt::rt().block_on(async {
+            let anon = MemosV0::new(&url, None);
+            assert_eq!(anon.server_version().await.unwrap(), "0.21.0");
+            assert!(anon.create_token_with_password("alex", "wrong", "x").await.unwrap_err().is_unauthorized());
+            let tok = anon.create_token_with_password("alex", "pw", "MemoCtrl test").await.unwrap();
+            assert_eq!(tok.token, "tok");
+            let remote = Remote::V0(MemosV0::new(&url, Some(tok.token.clone())));
+            let u = remote.current_user().await.unwrap();
+            assert_eq!((u.name.as_str(), u.default_visibility), ("Alex", Visibility::Protected));
+            let repo = Repo::new(remote.clone(), format!("memos:{url}:1"), u);
+            std::fs::create_dir_all(&dir).unwrap();
+            let f = dir.join("a.txt");
+            std::fs::write(&f, b"hello").unwrap();
+            let r = repo.create_resource("a.txt", Some("text/plain"), &f, None).unwrap();
+            let m = repo.create_memo("Old server #oldtag", Visibility::Public, &[r], false, None, None, true, false);
+            repo.sync().await.unwrap();
+            let m = repo.get_memo(&m.identifier).unwrap();
+            assert!(!m.needs_sync && m.remote_id.is_some() && m.pinned && m.resources[0].remote_id.is_some());
+            assert_eq!(remote.list_explore(20, None).await.unwrap().0.len(), 1);
+            assert_eq!(repo.rename_tag("oldtag", Some("newtag")).await, 1);
+            assert!(repo.list_memos()[0].content.contains("#newtag"));
+            repo.archive_memo(&m.identifier);
+            repo.sync().await.unwrap();
+            assert_eq!(remote.list_archived_memos().await.unwrap().len(), 1);
+            repo.delete_memo(&m.identifier);
+            repo.sync().await.unwrap();
+            assert!(remote.list_memos().await.unwrap().is_empty() && remote.list_archived_memos().await.unwrap().is_empty());
+            assert_eq!(repo.rename_tag("newtag", None).await, 0);
+            remote.revoke_token(tok.id.as_deref().unwrap()).await.unwrap();
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

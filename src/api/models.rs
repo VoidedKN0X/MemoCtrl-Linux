@@ -65,6 +65,7 @@ impl Location {
 }
 
 #[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
 pub struct User {
     pub identifier: String,
     pub name: String,
@@ -75,6 +76,7 @@ pub struct User {
 
 /// A memo as the server returned it.
 #[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
 pub struct RemoteMemo {
     pub remote_id: String,
     pub content: String,
@@ -120,6 +122,7 @@ pub struct SavedView {
 
 /// What the server found out about a link.
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct LinkPreview {
     pub url: String,
     pub title: String,

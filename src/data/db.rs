@@ -96,11 +96,6 @@ fn with<T>(f: impl FnOnce(&mut Store) -> T) -> T {
     f(g.as_mut().unwrap())
 }
 
-/// Goes up after every write, so lists that show memos reload.
-pub fn revision() -> u64 {
-    REVISION.load(Ordering::SeqCst)
-}
-
 fn changed(announce: bool) {
     DIRTY.store(true, Ordering::SeqCst);
     REVISION.fetch_add(1, Ordering::SeqCst);
@@ -344,14 +339,4 @@ pub fn delete_resource(id: &str) {
         s.resources.remove(id);
     });
     changed(true);
-}
-
-/// Runs [f] with every write in it seen as one change (the lists reload once).
-pub fn batch<T>(f: impl FnOnce() -> T) -> T {
-    let was = HELD.swap(true, Ordering::SeqCst);
-    let r = f();
-    if !was {
-        release();
-    }
-    r
 }
