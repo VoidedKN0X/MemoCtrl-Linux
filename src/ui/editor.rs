@@ -639,6 +639,12 @@ pub fn open(win: &Window, start: Start) {
     render_attachments(&st);
     st.update_post();
     win.push(&page);
+    // For checking the recorder on a device (with MEMOCTRL_TEST_AUDIO_SRC).
+    if std::env::var("MEMOCTRL_TEST_VOICE").is_ok() {
+        unsafe { std::env::remove_var("MEMOCTRL_TEST_VOICE") };
+        let st2 = st.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || voice_dialog(&st2));
+    }
     let v = view.clone();
     glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
         v.grab_focus();
@@ -1005,6 +1011,7 @@ fn voice_dialog(st: &Rc<State>) {
     d.set_extra_child(Some(&col));
     d.add_responses(&[("discard", t("Discard")), ("attach", t("Stop and attach"))]);
     d.set_response_appearance("attach", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("attach"));
     d.set_close_response("discard");
     d.set_can_close(true);
     // For checking the recorder on a device without its microphone: MEMOCTRL_TEST_AUDIO_SRC=audiotestsrc.
@@ -1070,12 +1077,24 @@ fn voice_dialog(st: &Rc<State>) {
             finish();
         }
         let ok = std::fs::metadata(&file).map(|m| m.len() > 0).unwrap_or(false);
+        if std::env::var_os("MEMOCTRL_DEBUG").is_some() {
+            eprintln!("voice: response {r}, file {:?} size {:?}", file, std::fs::metadata(&file).map(|m| m.len()));
+        }
         if r == "attach" && ok {
             upload_all(&st2, vec![file.clone()]);
         }
         let _ = std::fs::remove_file(&file);
     });
     d.present(Some(st.win.widget()));
+    // For checking on a device: MEMOCTRL_TEST_VOICE=attach stops and attaches after 3 seconds.
+    if std::env::var("MEMOCTRL_TEST_VOICE_ATTACH").is_ok() {
+        unsafe { std::env::remove_var("MEMOCTRL_TEST_VOICE_ATTACH") };
+        let d2 = d.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+            d2.emit_by_name::<()>("response", &[&"attach"]);
+            d2.force_close();
+        });
+    }
 }
 
 #[cfg(test)]

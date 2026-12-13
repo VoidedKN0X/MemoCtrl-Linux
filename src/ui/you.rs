@@ -41,6 +41,32 @@ pub fn open_named(w: &Window, name: &str) {
         "views" => w.push(&crate::ui::views::page(w)),
         "editor" => crate::ui::editor::open(w, crate::ui::editor::Start::New(None)),
         "lockon" => crate::ui::lock::enable(w),
+        "lockoff" => crate::ui::lock::disable(w),
+        "local" => rt::spawn_local(async move {
+            rt::run(accounts::use_without_server()).await;
+        }),
+        "move" => {
+            let list = accounts::accounts();
+            if let (Some(l), Some(t)) = (list.iter().find(|a| a.is_local()), list.iter().find(|a| !a.is_local())) {
+                let (lk, tk, w2) = (l.key(), t.key(), w.clone());
+                rt::spawn_local(async move {
+                    let n = rt::run(async move { accounts::move_local_memos(&lk, &tk).await }).await;
+                    w2.toast(&plural(n as i64, "Moved {n} memo. It uploads when the server can be reached", "Moved {n} memos. They upload when the server can be reached", &[]));
+                    accounts::sync_in_background();
+                });
+            }
+        }
+        "signout-all" => rt::spawn_local(async move {
+            for a in accounts::accounts() {
+                let k = a.key();
+                rt::run(async move { accounts::sign_out(&k).await }).await;
+            }
+        }),
+        "server" => {
+            if let Some(a) = accounts::accounts().into_iter().find(|a| !a.is_local()) {
+                rt::spawn_local(async move { rt::run(async move { accounts::switch_to(&a.key()).await }).await });
+            }
+        }
         "add" => w.push(&crate::ui::signin::page(w, true)),
         n if n.starts_with("memo:") => {
             let idx: usize = n[5..].parse().unwrap_or(0);
