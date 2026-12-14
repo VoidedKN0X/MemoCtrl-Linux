@@ -53,7 +53,8 @@ progressbar > trough > progress { background: var(--accent-bg-color); }
 
 /* The top of a tab (CtrlTopBar + CtrlHeading): the wordmark, actions and the profile picture, then the
    tab's name (headlineSmall, semibold). */
-headerbar.ctrl-topbar { padding: 10px 14px 10px 20px; min-height: 44px; background: var(--window-bg-color); box-shadow: none; }
+/* With the header bar's own 6 a side: the wordmark 20 in, the last button 20 from the right (Gutter). */
+headerbar.ctrl-topbar { padding: 10px 14px 10px 14px; min-height: 44px; background: var(--window-bg-color); box-shadow: none; }
 /* CtrlWordmark: "MemoCtrl", titleSmall in the muted tone. */
 .wordmark { font-weight: 600; font-size: 14px; letter-spacing: 0; color: var(--ctrl-muted); }
 .tab-title { font-size: 24px; font-weight: 600; letter-spacing: -0.5px; margin: 4px 20px 12px 20px; }
@@ -61,8 +62,10 @@ headerbar.ctrl-topbar { padding: 10px 14px 10px 20px; min-height: 44px; backgrou
 .profile-badge { min-width: 6px; min-height: 6px; border-radius: 2px; background: var(--accent-bg-color); border: 2px solid var(--window-bg-color); margin: 0 -3px -3px 0; }
 
 /* Sub screen top bars (CtrlBackBar): a 44 square back button, then the title on the left (24). */
-headerbar.ctrl-backbar { padding: 10px 12px 10px 16px; min-height: 48px; background: var(--window-bg-color); box-shadow: none; }
-headerbar.ctrl-backbar .square-button { margin-right: 14px; }
+/* With the header bar's own 6 a side: the back square 20 from the left, the last action 12 from the right
+   (CtrlBackBar: start Gutter, end 12). */
+headerbar.ctrl-backbar { padding: 10px 6px 10px 14px; min-height: 48px; background: var(--window-bg-color); box-shadow: none; }
+headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .back-title { font-size: 24px; font-weight: 600; letter-spacing: -0.2px; }
 
 /* Section labels (CtrlType.Label): the system monospace font, 11, wide tracking, muted. */
