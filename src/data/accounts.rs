@@ -184,7 +184,7 @@ fn set_active(s: Option<Arc<Session>>) {
 // ---------- Tokens in the keyring ----------
 
 fn attrs(key: &str) -> HashMap<&'static str, String> {
-    HashMap::from([("application", "com.vknxworks.MemoCtrl".to_string()), ("kind", "token".to_string()), ("account", key.to_string())])
+    HashMap::from([("application", crate::app_id().to_string()), ("kind", "token".to_string()), ("account", key.to_string())])
 }
 
 async fn keyring() -> Option<oo7::Keyring> {

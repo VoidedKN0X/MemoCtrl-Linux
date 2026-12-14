@@ -16,11 +16,24 @@ use gtk::{gio, glib};
 
 pub const APP_ID: &str = "com.vknxworks.MemoCtrl";
 
+/// MEMOCTRL_TEST=1: a separate instance for testing (its own app ID and keyring items; point
+/// XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME at a temporary folder too). It never
+/// touches the MemoCtrl you use or its accounts.
+pub fn test_mode() -> bool {
+    static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var_os("MEMOCTRL_TEST").is_some())
+}
+
+/// The application ID (also the keyring items' "application" attribute).
+pub fn app_id() -> &'static str {
+    if test_mode() { "com.vknxworks.MemoCtrl.Test" } else { APP_ID }
+}
+
 fn main() -> glib::ExitCode {
     let _ = rt::rt();
     gio::resources_register_include!("memoctrl.gresource").expect("bundled resources");
     let _ = gst::init();
-    let app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
+    let app = adw::Application::builder().application_id(app_id()).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::IconTheme::for_display(&display).add_resource_path("/com/vknxworks/MemoCtrl/icons");

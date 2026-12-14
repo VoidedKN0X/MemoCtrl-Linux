@@ -100,6 +100,9 @@ scripts/make-release.sh                          # the release tarball
 cargo run                                        # run on this computer for testing
 ```
 
+`MEMOCTRL_TEST=1` runs a separate test instance (its own app ID and keyring items; point
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at a temporary folder too).
+
 Tests: `cargo test`, and against a running Memos server
 `MEMOS_TEST_URL=http://127.0.0.1:5230 MEMOS_TEST_USER=… MEMOS_TEST_PASS=… cargo test -- --ignored`.
 

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use crate::i18n::t;
 
 fn attrs() -> HashMap<&'static str, String> {
-    HashMap::from([("application", "com.vknxworks.MemoCtrl".to_string()), ("kind", "client-certificate".to_string())])
+    HashMap::from([("application", crate::app_id().to_string()), ("kind", "client-certificate".to_string())])
 }
 
 fn name_path() -> std::path::PathBuf {
