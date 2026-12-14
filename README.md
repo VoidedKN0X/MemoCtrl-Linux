@@ -81,7 +81,7 @@ Everything MemoCtrl for Android does, on a Linux phone:
   it's revoked when you sign out) or an access token; plain HTTP only after a warning
 - **Several servers and accounts**, switch with a tap
 - **The Ctrl Tonal look** of MemoCtrl 0.15 for Android: every screen in deep tones of one colour
-  (soft light ones in light mode), solid rounded cards, the floating tab bar, the memo count in a
+  (soft light ones in light mode), solid rounded cards, the floating tab bar that blurs what scrolls under it, the memo count in a
   glowing ring on the Tags tab, system fonts only; follow the system, light, dark or pure black;
   **Colour from wallpaper** (on by default) takes the tones from the phone's accent colour instead
   of MemoCtrl's pink; **Reduce transparency** makes the tab bar solid
@@ -104,7 +104,9 @@ cargo run                                        # run on this computer for test
 ```
 
 `MEMOCTRL_TEST=1` runs a separate test instance (its own app ID and keyring items; point
-`XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at a temporary folder too).
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at a temporary folder too). There, `MEMOCTRL_TEST_FRAMES=12` scrolls the visible
+tab for 4 s after 12 s and prints the frame times (`CTRL_BLUR=0` turns the tab bar's blur off,
+`CTRL_BLUR_RADIUS=20` sets its radius).
 
 Tests: `cargo test`, and against a running Memos server
 `MEMOS_TEST_URL=http://127.0.0.1:5230 MEMOS_TEST_USER=… MEMOS_TEST_PASS=… cargo test -- --ignored`.
@@ -127,8 +129,6 @@ with the memo's text as a file, and Share link copies the link. **The camera wri
 the memo** (Android's capture intent): Linux camera apps save into Pictures themselves, so
 **Take a photo** opens the camera app and attaches the photos it saved when you come back. Background
 sync runs while MemoCtrl runs (it keeps running with the window closed and starts at login while
-background sync is on), not at a moment the system picks. **The tab bar's blur**: GTK can't blur
-what scrolls under a widget, so the bar is see-through in its tone without the blur (solid with
-Reduce transparency). **Colours from the wallpaper**: Phosh has no wallpaper colours (Material
+background sync is on), not at a moment the system picks. **Colours from the wallpaper**: Phosh has no wallpaper colours (Material
 You), so "Colour from wallpaper" uses the accent colour picked in the phone's settings, and works
 out every other tone from it, as the Android app does from its own colour.
