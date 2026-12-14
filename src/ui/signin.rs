@@ -20,7 +20,15 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     col.set_margin_end(24);
     col.set_margin_top(16);
     col.set_margin_bottom(32);
-    col.append(&gtk::Label::builder().label("VKNXWORKS · CTRL").css_classes(["wordmark"]).xalign(0.0).build());
+    // The top row: a square back button when adding a server, then the "MemoCtrl" wordmark.
+    let top = hbox(14);
+    top.set_size_request(-1, 48);
+    if adding {
+        let back = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text(t("Back")).css_classes(["square-button"]).valign(gtk::Align::Center).action_name("navigation.pop").build();
+        top.append(&back);
+    }
+    top.append(&gtk::Label::builder().label("MemoCtrl").css_classes(["wordmark"]).xalign(0.0).valign(gtk::Align::Center).build());
+    col.append(&top);
     col.append(&gtk::Label::builder().label(if adding { t("Add a server") } else { "MemoCtrl" }).css_classes(["signin-title"]).xalign(0.0).wrap(true).build());
     col.append(&label(t("Sign in to your Memos server with the address you'd open in a browser."), &["dim-label"]));
 
@@ -262,8 +270,6 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     let clamp = adw::Clamp::builder().maximum_size(460).child(&col).build();
     let sc = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build();
     let tv = adw::ToolbarView::new();
-    let hb = adw::HeaderBar::builder().show_title(false).build();
-    tv.add_top_bar(&hb);
     tv.set_content(Some(&sc));
     adw::NavigationPage::builder().title(if adding { t("Add a server") } else { "MemoCtrl" }).child(&tv).build()
 }

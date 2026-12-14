@@ -21,7 +21,7 @@ use crate::ui::window::Window;
 const PAGE_SIZE: usize = 30;
 
 pub fn page(win: &Window) -> adw::NavigationPage {
-    let header = adw::HeaderBar::new();
+    let header = BackBar::new(t("Saved views"), None).hb;
     let add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(t("New view")).build();
     header.pack_end(&add);
     let holder = vbox(0);
@@ -324,7 +324,8 @@ pub fn view_memos_page(win: &Window, title: &str, filter: &str) -> adw::Navigati
     let r = render.clone();
     win.on(Event::Db, &stack, move || r());
     let tv = adw::ToolbarView::new();
-    tv.add_top_bar(&adw::HeaderBar::new());
+    let name = if title.trim().is_empty() { t("Untitled view").to_string() } else { title.to_string() };
+    tv.add_top_bar(&BackBar::new(&name, None).hb);
     tv.set_content(Some(&stack));
-    adw::NavigationPage::builder().title(if title.trim().is_empty() { t("Untitled view") } else { title }).child(&tv).build()
+    adw::NavigationPage::builder().title(name).child(&tv).build()
 }

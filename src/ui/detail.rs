@@ -36,7 +36,7 @@ fn meta_line(parts: Vec<String>) -> gtk::Label {
 
 /// Your memo from the phone: all its text (selectable), pictures, files and location.
 pub fn memo_page(win: &Window, id: &str) -> adw::NavigationPage {
-    let header = adw::HeaderBar::new();
+    let header = BackBar::new(t("Memo"), None).hb;
     let edit = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text(t("Edit")).build();
     let more = gtk::Button::builder().icon_name("view-more-symbolic").tooltip_text(t("More")).build();
     header.pack_end(&more);
@@ -246,7 +246,7 @@ pub fn explore_card(win: &Window, memo: &RemoteMemo, server: &str, on_open: Opti
 
 /// A memo read straight from the server: one that someone shared, or one a memo of yours links to.
 pub fn shared_page(win: &Window, remote_id: &str) -> adw::NavigationPage {
-    let header = adw::HeaderBar::new();
+    let header = BackBar::new(t("Memo"), None).hb;
     let copy_b = gtk::Button::builder().icon_name("edit-copy-symbolic").tooltip_text(t("Copy text")).visible(false).build();
     let link_b = gtk::Button::builder().icon_name("insert-link-symbolic").tooltip_text(t("Share link")).visible(false).build();
     header.pack_end(&link_b);

@@ -37,7 +37,7 @@ fn long_date(day: i64) -> String {
 }
 
 pub fn page(win: &Window) -> adw::NavigationPage {
-    let header = adw::HeaderBar::new();
+    let header = BackBar::new(t("Calendar"), None).hb;
     let today_b = gtk::Button::builder().label(t("Today")).visible(false).build();
     header.pack_end(&today_b);
     let col = vbox(0);

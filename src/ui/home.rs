@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The tabs on the floating glass tab bar (AppRoot.kt): Memos, Tags, Explore (with a server) and
+//! The tabs on the floating tab bar (AppRoot.kt, CtrlBottomBar.kt): Memos, Tags, Explore (with a server) and
 //! Search. Your profile picture at the top right of every tab opens You.
 
 use std::rc::Rc;
@@ -10,35 +10,103 @@ use crate::data::accounts;
 use crate::i18n::t;
 use crate::ui::window::Window;
 
-/// "AL" from "Alex Lee", "A" from "Alex".
+/// Up to two initials of a name (initialsOf): "Alex Lee" -> "AL", "alex" -> "AL".
 pub fn initials(name: &str) -> String {
     let parts: Vec<&str> = name.split_whitespace().filter(|p| !p.is_empty()).collect();
-    let mut out: String = parts.iter().take(2).filter_map(|p| p.chars().next()).flat_map(|c| c.to_uppercase()).collect();
-    if out.is_empty() {
-        out = "M".into();
-    }
-    out
+    let out: String = match parts.len() {
+        0 => String::new(),
+        1 => parts[0].chars().take(2).collect(),
+        _ => parts.iter().take(2).filter_map(|p| p.chars().next()).collect(),
+    };
+    out.to_uppercase()
 }
 
-/// The profile picture: your initials on the accent tile.
-pub fn profile_button(win: &Window) -> gtk::Button {
+/// The profile picture (CtrlAvatar): your initials on a 44 rounded square with a thin edge, and a small
+/// accent badge while the server is reachable (the last sync didn't fail). Opens You.
+pub fn profile_button(win: &Window) -> gtk::Widget {
     let title = accounts::active().map(|s| s.account.title()).unwrap_or_default();
-    let b = gtk::Button::builder().label(initials(&title)).css_classes(["circular", "suggested-action", "profile-button"]).tooltip_text(t("You")).valign(gtk::Align::Center).build();
+    let ini = initials(&title);
+    let b = gtk::Button::builder().css_classes(["square-button", "profile-button"]).tooltip_text(t("You")).valign(gtk::Align::Center).build();
+    if ini.is_empty() {
+        b.set_icon_name("avatar-default-symbolic");
+    } else {
+        b.set_label(&ini);
+    }
+    b.update_property(&[gtk::accessible::Property::Label(t("You"))]);
     let w = win.clone();
     b.connect_clicked(move |_| w.push(&crate::ui::you::page(&w)));
-    b
+    let o = gtk::Overlay::new();
+    o.set_valign(gtk::Align::Center);
+    o.set_child(Some(&b));
+    let badge = gtk::Box::builder().css_classes(["profile-badge"]).halign(gtk::Align::End).valign(gtk::Align::End).can_target(false).build();
+    o.add_overlay(&badge);
+    let update = move || {
+        let on = accounts::active().map(|s| !s.account.is_local() && s.repo.status().error.is_none()).unwrap_or(false);
+        badge.set_visible(on);
+    };
+    update();
+    win.on(crate::events::Event::Sync, &o, update);
+    o.upcast()
 }
 
-/// A tab's header: its big title, actions and the profile picture (TabTitle).
-pub fn tab_header(win: &Window, title: &str, extra: Option<gtk::Widget>) -> adw::HeaderBar {
-    let h = adw::HeaderBar::builder().show_title(false).build();
-    let l = gtk::Label::builder().label(title).css_classes(["tab-title"]).build();
-    h.pack_start(&l);
+/// The top of a tab (TabTitle): the "MemoCtrl" wordmark with any actions and the profile picture at the
+/// end, and the tab's name (24, semibold) under it.
+pub fn tab_header(win: &Window, title: &str, extra: Option<gtk::Widget>) -> (adw::HeaderBar, gtk::Widget) {
+    let h = adw::HeaderBar::builder().show_title(false).css_classes(["ctrl-topbar"]).build();
+    h.pack_start(&gtk::Label::builder().label("MemoCtrl").css_classes(["wordmark"]).build());
     h.pack_end(&profile_button(win));
     if let Some(e) = extra {
         h.pack_end(&e);
     }
-    h
+    let l = gtk::Label::builder().label(title).css_classes(["tab-title"]).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    (h, l.upcast())
+}
+
+/// The floating tab bar (CtrlBottomBar): a pill only as wide as its tabs, centred, in the see-through
+/// bar tone with a thin edge and a soft shadow. The selected tab is a soft block of a deeper accent tone
+/// with its icon and name; the others show just their icon. A light tick on change.
+fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static str)]) -> gtk::Box {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    bar.add_css_class("ctrl-tabbar");
+    bar.set_halign(gtk::Align::Center);
+    bar.set_valign(gtk::Align::End);
+    let mut parts: Vec<(&'static str, gtk::Button, gtk::Label)> = vec![];
+    for (name, title, icon_name) in tabs {
+        let img = gtk::Image::from_icon_name(icon_name);
+        img.set_pixel_size(20);
+        let label = gtk::Label::builder().label(*title).css_classes(["ctrl-tab-label"]).build();
+        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        inner.set_halign(gtk::Align::Center);
+        inner.append(&img);
+        inner.append(&label);
+        let b = gtk::Button::builder().child(&inner).css_classes(["ctrl-tab"]).tooltip_text(*title).build();
+        b.update_property(&[gtk::accessible::Property::Label(title)]);
+        let (st, n) = (stack.clone(), *name);
+        b.connect_clicked(move |_| {
+            if st.visible_child_name().as_deref() != Some(n) {
+                crate::haptic("button-pressed");
+            }
+            st.set_visible_child_name(n);
+        });
+        bar.append(&b);
+        parts.push((name, b, label));
+    }
+    let update = move |st: &adw::ViewStack| {
+        let cur = st.visible_child_name();
+        for (name, b, label) in &parts {
+            let sel = cur.as_deref() == Some(*name);
+            if sel {
+                b.add_css_class("selected");
+            } else {
+                b.remove_css_class("selected");
+            }
+            label.set_visible(sel);
+            b.set_has_tooltip(!sel);
+        }
+    };
+    update(stack);
+    stack.connect_visible_child_name_notify(update);
+    bar
 }
 
 pub fn page(win: &Window) -> adw::NavigationPage {
@@ -51,8 +119,8 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     }
     tabs.push(("search", t("Search"), "system-search-symbolic"));
     let mut headers = vec![];
-    for (name, title, icon) in tabs {
-        let (header, content): (adw::HeaderBar, gtk::Widget) = match name {
+    for (name, title, icon) in tabs.iter().copied() {
+        let ((header, heading), content): ((adw::HeaderBar, gtk::Widget), gtk::Widget) = match name {
             "memos" => (tab_header(win, title, Some(crate::ui::memos::sync_button(win))), crate::ui::memos::timeline(win, None, true)),
             "tags" => (tab_header(win, title, None), crate::ui::tags::view(win)),
             "explore" => (tab_header(win, title, None), crate::ui::explore::view(win)),
@@ -60,16 +128,12 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         };
         let tv = adw::ToolbarView::new();
         tv.add_top_bar(&header);
+        tv.add_top_bar(&heading);
         tv.set_content(Some(&content));
         stack.add_titled_with_icon(&tv, Some(name), title, icon);
         headers.push(header);
     }
-    let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Narrow).build();
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    bar.add_css_class("ctrl-tabbar");
-    bar.set_halign(gtk::Align::Center);
-    bar.set_valign(gtk::Align::End);
-    bar.append(&switcher);
+    let bar = tab_bar(&stack, &tabs);
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&stack));
     overlay.add_overlay(&bar);

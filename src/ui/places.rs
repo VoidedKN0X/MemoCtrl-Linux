@@ -54,7 +54,7 @@ fn surface_of(tex: &gdk::Texture) -> Option<cairo::ImageSurface> {
 }
 
 pub fn page(win: &Window) -> adw::NavigationPage {
-    let header = adw::HeaderBar::new();
+    let header = BackBar::new(t("Places"), None).hb;
     let map_b = gtk::Button::builder().icon_name("memoctrl-map-symbolic").build();
     header.pack_end(&map_b);
     let stack = gtk::Stack::new();

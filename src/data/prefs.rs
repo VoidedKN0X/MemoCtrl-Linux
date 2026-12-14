@@ -20,8 +20,10 @@ pub const EDIT_GESTURES: [&str; 4] = ["NONE", "SINGLE", "DOUBLE", "LONG"];
 pub struct Prefs {
     /// "system", "light", "dark" or "black".
     pub theme: String,
-    /// The phone's accent colour instead of MemoCtrl's pink (Android: colour from wallpaper).
-    pub system_accent: bool,
+    /// "Colour from wallpaper" (on by default since Ctrl Island): the tones come from the phone's
+    /// accent colour instead of MemoCtrl's pink. A new key, so the old switch (off by default
+    /// before) doesn't carry over.
+    pub wallpaper_colour: bool,
     /// Solid panels instead of glass.
     pub reduce_transparency: bool,
     /// How a memo in a list opens in the editor, besides its menu: NONE, SINGLE, DOUBLE or LONG.
@@ -54,7 +56,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             theme: "system".into(),
-            system_accent: false,
+            wallpaper_colour: true,
             reduce_transparency: false,
             edit_gesture: "NONE".into(),
             autosave: false,

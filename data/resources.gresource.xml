@@ -2,8 +2,6 @@
 <gresources>
   <gresource prefix="/com/vknxworks/MemoCtrl">
     <file alias="style.css">style.css</file>
-    <file alias="theme-light.css">theme-light.css</file>
-    <file alias="theme-dark.css">theme-dark.css</file>
     <file alias="icons/scalable/actions/memoctrl-archive-symbolic.svg">icons/scalable/actions/memoctrl-archive-symbolic.svg</file>
     <file alias="icons/scalable/actions/memoctrl-bug-symbolic.svg">icons/scalable/actions/memoctrl-bug-symbolic.svg</file>
     <file alias="icons/scalable/actions/memoctrl-cloud-off-symbolic.svg">icons/scalable/actions/memoctrl-cloud-off-symbolic.svg</file>

@@ -3,7 +3,7 @@
 A native GTK4/libadwaita version of [MemoCtrl](https://github.com/VoidedKN0X/MemoCtrl), the app for
 your self-hosted [Memos](https://usememos.com/) server, for Linux phones (postmarketOS/Alpine,
 Phosh): capture thoughts, links and to-dos like tweeting to yourself. Written in Rust against the
-Memos API, with the Ctrl series look of the Android app. No Android runtime, no emulation, no web view.
+Memos API, with the Android app's Ctrl Tonal look. No Android runtime, no emulation, no web view.
 
 ## Install on your phone (postmarketOS / Alpine, aarch64)
 
@@ -80,8 +80,11 @@ Everything MemoCtrl for Android does, on a Linux phone:
 - **Sign in with your password** (MemoCtrl makes its own access token and never keeps the password;
   it's revoked when you sign out) or an access token; plain HTTP only after a warning
 - **Several servers and accounts**, switch with a tap
-- **Themes**: follow the system, light, dark or pure black, colour from the system accent, and reduce
-  transparency
+- **The Ctrl Tonal look** of MemoCtrl 0.15 for Android: every screen in deep tones of one colour
+  (soft light ones in light mode), solid rounded cards, the floating tab bar, the memo count in a
+  glowing ring on the Tags tab, system fonts only; follow the system, light, dark or pure black;
+  **Colour from wallpaper** (on by default) takes the tones from the phone's accent colour instead
+  of MemoCtrl's pink; **Reduce transparency** makes the tab bar solid
 - **English, Dutch, French and German**, following your phone's language
 
 Your login (the access token) is kept in the keyring (gnome-keyring), never in a file. MemoCtrl has
@@ -124,4 +127,8 @@ with the memo's text as a file, and Share link copies the link. **The camera wri
 the memo** (Android's capture intent): Linux camera apps save into Pictures themselves, so
 **Take a photo** opens the camera app and attaches the photos it saved when you come back. Background
 sync runs while MemoCtrl runs (it keeps running with the window closed and starts at login while
-background sync is on), not at a moment the system picks.
+background sync is on), not at a moment the system picks. **The tab bar's blur**: GTK can't blur
+what scrolls under a widget, so the bar is see-through in its tone without the blur (solid with
+Reduce transparency). **Colours from the wallpaper**: Phosh has no wallpaper colours (Material
+You), so "Colour from wallpaper" uses the accent colour picked in the phone's settings, and works
+out every other tone from it, as the Android app does from its own colour.

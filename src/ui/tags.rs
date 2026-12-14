@@ -22,6 +22,17 @@ pub fn view(win: &Window) -> gtk::Widget {
     col.set_margin_end(12);
     col.set_margin_top(8);
     col.set_margin_bottom(110);
+    let animated = Rc::new(std::cell::Cell::new(false));
+    let ring_cell: Rc<std::cell::RefCell<Option<glib::WeakRef<gtk::DrawingArea>>>> = Rc::new(std::cell::RefCell::new(None));
+    {
+        // The ring is drawn in code: draw it again in the new colours.
+        let rc = ring_cell.clone();
+        crate::theme::on_change(move || {
+            if let Some(a) = rc.borrow().as_ref().and_then(|w| w.upgrade()) {
+                a.queue_draw();
+            }
+        });
+    }
     let reload = {
         let (w, col) = (win.clone(), col.clone());
         move || {
@@ -38,12 +49,10 @@ pub fn view(win: &Window) -> gtk::Widget {
             tags.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
             let start = s.account.to_user().start_date;
             let days = (crate::util::today() - crate::util::local_day(start)).max(0);
-            // The one big number: how many memos you've written.
-            let hero = vbox(2);
-            hero.add_css_class("hero-ring");
-            hero.append(&gtk::Label::builder().label(memos.len().to_string()).css_classes(["hero-number"]).xalign(0.0).build());
-            hero.append(&ctrl_label(&plural(memos.len() as i64, "Memo", "Memos", &[])));
-            col.append(&hero);
+            // The one big number: how many memos you've written, as one glowing ring (PulseRingHero).
+            let hero = ring_hero(&memos.len().to_string(), &plural(memos.len() as i64, "Memo", "Memos", &[]), !animated.replace(true));
+            ring_cell.replace(Some(hero.1.downgrade()));
+            col.append(&hero.0);
             let stats = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(10).homogeneous(true).build();
             stats.append(&stat_card(&tags.len().to_string(), &plural(tags.len() as i64, "Tag", "Tags", &[])));
             stats.append(&stat_card(&days.to_string(), &plural(days, "Day", "Days", &[])));
@@ -61,7 +70,7 @@ pub fn view(win: &Window) -> gtk::Widget {
                 let g = group(Some(t("Tags")), None);
                 for (tag, n) in tags {
                     let r = adw::ActionRow::builder().title(glib::markup_escape_text(&format!("#{tag}"))).activatable(true).build();
-                    r.add_prefix(&gtk::Image::from_icon_name("memoctrl-tag-symbolic"));
+                    r.add_prefix(&row_tile("memoctrl-tag-symbolic"));
                     r.add_suffix(&gtk::Label::builder().label(plural(n as i64, "{n} memo", "{n} memos", &[]).to_uppercase()).css_classes(["mono-strong", "dim-label"]).build());
                     let (w2, tg) = (w.clone(), tag.clone());
                     r.connect_activated(move |_| w2.push(&crate::ui::memos::tag_page(&w2, &tg)));
@@ -82,6 +91,87 @@ pub fn view(win: &Window) -> gtk::Widget {
     let r = reload.clone();
     win.on(Event::Db, &sc, move || r());
     sc.upcast()
+}
+
+/// The Pulse hero (CtrlHeroRing in PulseRingHero): one ring in the accent, a sweep from the accent to a
+/// lighter tint and back, over a blurred copy of itself for a soft glow, with the number (56, semibold,
+/// smaller when long) and its label inside. 236 by 236 with an 18 wide stroke, filling up over 0.9 s.
+fn ring_hero(value: &str, label_text: &str, animate: bool) -> (gtk::Widget, gtk::DrawingArea) {
+    const SIZE: i32 = 236;
+    const STROKE: f64 = 18.0;
+    let area = gtk::DrawingArea::builder().content_width(SIZE).content_height(SIZE).halign(gtk::Align::Center).build();
+    let shown = Rc::new(std::cell::Cell::new(if animate { 0.0f64 } else { 1.0 }));
+    let sh = shown.clone();
+    area.set_draw_func(move |_, cr, w, h| {
+        let pal = crate::theme::palette();
+        let size = w.min(h) as f64;
+        let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+        let r = size / 2.0 - (STROKE / 2.0 + 8.0);
+        let set = |c: crate::theme::Rgb, a: f64| cr.set_source_rgba(c.0 as f64, c.1 as f64, c.2 as f64, a);
+        set(pal.ring_track, 1.0);
+        cr.set_line_width(STROKE);
+        cr.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
+        let _ = cr.stroke();
+        let sweep = sh.get() * std::f64::consts::TAU;
+        if sweep <= 0.0 {
+            return;
+        }
+        let start = -std::f64::consts::FRAC_PI_2;
+        let light = pal.accent.lerp(crate::theme::Rgb(1.0, 1.0, 1.0), 0.45);
+        // The glow: wide, faint strokes under the ring, in place of Compose's 14dp blur.
+        let glow = if pal.dark { 0.55 } else { 0.35 };
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        for (extra, a) in [(26.0, 0.10), (16.0, 0.16), (8.0, 0.24)] {
+            set(pal.accent, glow * a);
+            cr.set_line_width(STROKE + extra);
+            cr.arc(cx, cy, r, start, start + sweep);
+            let _ = cr.stroke();
+        }
+        // Drawn in short pieces so the colour runs along the ring: accent, lighter halfway round, accent.
+        cr.set_line_width(STROKE);
+        let n = ((sweep / std::f64::consts::TAU) * 120.0).ceil().max(1.0) as usize;
+        for i in 0..n {
+            let a0 = start + sweep * i as f64 / n as f64;
+            let a1 = start + sweep * (i + 1) as f64 / n as f64;
+            let pos = ((a0 + a1) / 2.0 - start) / std::f64::consts::TAU;
+            let f = 1.0 - (pos * 2.0 - 1.0).abs();
+            set(pal.accent.lerp(light, f as f32), 1.0);
+            cr.set_line_cap(if i > 0 && i + 1 < n { gtk::cairo::LineCap::Butt } else { gtk::cairo::LineCap::Round });
+            cr.arc(cx, cy, r, a0, a1 + 0.002);
+            let _ = cr.stroke();
+        }
+    });
+    if animate {
+        let a2 = area.clone();
+        let begin = std::time::Instant::now();
+        area.add_tick_callback(move |_, _| {
+            let p = (begin.elapsed().as_secs_f64() / 0.9).min(1.0);
+            shown.set(1.0 - (1.0 - p).powi(3));
+            a2.queue_draw();
+            if p >= 1.0 { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+        });
+    }
+    let o = gtk::Overlay::new();
+    o.set_halign(gtk::Align::Center);
+    o.set_child(Some(&area));
+    let inner = vbox(0);
+    inner.set_halign(gtk::Align::Center);
+    inner.set_valign(gtk::Align::Center);
+    inner.set_margin_start(36);
+    inner.set_margin_end(36);
+    let big = gtk::Label::builder().label(value).css_classes(["ring-number"]).build();
+    // Long numbers get smaller to fit inside the ring (autoSize, 56 down to 26).
+    let n = value.chars().count();
+    if n > 4 {
+        big.add_css_class(if n > 6 { "smaller" } else { "small" });
+    }
+    inner.append(&big);
+    inner.append(&gtk::Label::builder().label(label_text).css_classes(["ring-label"]).justify(gtk::Justification::Center).wrap(true).lines(2).build());
+    o.add_overlay(&inner);
+    let wrap = vbox(0);
+    wrap.add_css_class("ring-hero");
+    wrap.append(&o);
+    (wrap.upcast(), area)
 }
 
 fn stat_card(value: &str, name: &str) -> gtk::Widget {

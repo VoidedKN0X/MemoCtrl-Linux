@@ -379,10 +379,10 @@ pub fn open(win: &Window, start: Start) {
     });
 
     // ---------- Header ----------
-    let header = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
-    let close = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Close")).build();
-    header.pack_start(&close);
-    header.set_title_widget(Some(&adw::WindowTitle::new(if is_edit { t("Edit memo") } else { t("New memo") }, "")));
+    // CtrlBackBar with a close button; what it does is set up below.
+    let bar = BackBar::with_icon(if is_edit { t("Edit memo") } else { t("New memo") }, "window-close-symbolic", t("Close"), Some(Box::new(|| {})));
+    let header = bar.hb.clone();
+    let close = bar.back.clone();
     header.pack_end(&post);
 
     // ---------- The text and what's attached ----------

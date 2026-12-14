@@ -24,7 +24,7 @@ const LICENCE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
 /// A pushed page with a header (ScreenTopBar).
 pub fn sub_page(title: &str, child: &impl IsA<gtk::Widget>) -> adw::NavigationPage {
     let tv = adw::ToolbarView::new();
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&BackBar::new(title, None).hb);
     tv.set_content(Some(child));
     adw::NavigationPage::builder().title(title).child(&tv).build()
 }

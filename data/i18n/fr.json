@@ -38,6 +38,7 @@
 "Attachment": "Pièce jointe",
 "Attachments": "Pièces jointes",
 "Autosave": "Enregistrement auto",
+"Back": "Retour",
 "Background sync failed": "Échec de la synchronisation en arrière-plan",
 "Blocked an unencrypted (HTTP) connection to {host}": "Connexion non chiffrée (HTTP) vers {host} bloquée",
 "Bold": "Gras",

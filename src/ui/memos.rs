@@ -594,7 +594,7 @@ pub fn timeline(win: &Window, tag: Option<String>, above_tabs: bool) -> gtk::Wid
 /// A tag's memos (and its sub-tags), opened by tapping a #tag anywhere.
 pub fn tag_page(win: &Window, tag: &str) -> adw::NavigationPage {
     let tv = adw::ToolbarView::new();
-    let hb = adw::HeaderBar::new();
+    let hb = BackBar::new(&format!("#{tag}"), None).hb;
     hb.pack_end(&sync_button(win));
     tv.add_top_bar(&hb);
     tv.set_content(Some(&timeline(win, Some(tag.to_string()), false)));
