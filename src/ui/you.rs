@@ -235,16 +235,17 @@ fn build(win: &Window, col: &gtk::Box) {
     col.append(&g);
     let w = win.clone();
     let support = gtk::Button::builder().css_classes(["pill"]).margin_top(16).build();
-    support.set_child(Some(&adw::ButtonContent::builder().icon_name("memoctrl-heart-symbolic").label(t("Support MemoCtrl")).build()));
+    support.set_child(Some(&adw::ButtonContent::builder().icon_name("memoctrl-heart-symbolic").label(t("Support MemoCtrl")).can_shrink(true).build()));
     support.connect_clicked(move |_| open_uri(w.widget(), SPONSOR_URL));
     col.append(&support);
     let l = label(t("MemoCtrl is free and open source. Sponsor development on GitHub"), &["caption", "dim-label"]);
     l.set_justify(gtk::Justification::Center);
     l.set_xalign(0.5);
     col.append(&l);
-    let v = gtk::Label::builder().label(f("MemoCtrl {version} · VKNXWorks", &[("version", &env!("CARGO_PKG_VERSION"))]).to_uppercase()).css_classes(["footer-badges"]).margin_top(12).build();
+    let v = gtk::Label::builder().label(f("MemoCtrl {version} · VKNXWorks", &[("version", &env!("CARGO_PKG_VERSION"))]).to_uppercase()).css_classes(["footer-badges"]).wrap(true).justify(gtk::Justification::Center).margin_top(12).build();
     col.append(&v);
-    col.append(&gtk::Label::builder().label(t("GOOGLE-FREE · TELEMETRY-FREE · ARM64")).css_classes(["footer-badges"]).build());
+    // Wraps (centred) when large text or a longer translation is wider than the screen.
+    col.append(&gtk::Label::builder().label(t("GOOGLE-FREE · TELEMETRY-FREE · ARM64")).css_classes(["footer-badges"]).wrap(true).justify(gtk::Justification::Center).build());
 }
 
 fn glib_escape(s: &str) -> String {
