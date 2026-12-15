@@ -33,7 +33,7 @@ pub fn view(win: &Window) -> gtk::Widget {
     list.set_margin_top(4);
     let footer = vbox(0);
     footer.set_margin_top(16);
-    footer.set_margin_bottom(110);
+    footer.set_margin_bottom(94);
     let wrap = vbox(0);
     wrap.append(&list);
     wrap.append(&footer);
@@ -43,7 +43,7 @@ pub fn view(win: &Window) -> gtk::Widget {
     let error_holder = vbox(0);
     stack.add_named(&error_holder, Some("error"));
     let empty = message_view("memoctrl-public-symbolic", t("Nothing shared yet"), t("Memos that are public or visible to signed-in users on your server show up here."), None);
-    empty.set_margin_bottom(80);
+    empty.set_margin_bottom(64);
     stack.add_named(&empty, Some("empty"));
     stack.set_visible_child_name("loading");
 

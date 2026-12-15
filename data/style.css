@@ -39,7 +39,7 @@ progressbar > trough > progress { background: var(--accent-bg-color); }
    see-through, solid with "Reduce transparency") with a thin edge and a soft shadow. The selected tab is
    a block (corners 16) of a deeper accent tone with its icon and name. */
 .ctrl-tabbar {
-  margin: 0 20px 28px 20px;
+  margin: 0 20px 12px 20px;
   padding: 0 6px;
   min-height: 60px;
   border-radius: 999px;
@@ -113,7 +113,7 @@ headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .egg { font-size: 9pt; font-weight: 500; color: var(--ctrl-muted); }
 .show-more { color: var(--accent-color); font-weight: 600; }
 /* The new-memo button (ExtendedFloatingActionButton): the accent, corners 18, no shadow. */
-.fab { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 18px; padding: 0 18px; min-height: 56px; font-size: 10.5pt; font-weight: 600; margin: 0 20px 104px 0; box-shadow: none; }
+.fab { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 18px; padding: 0 18px; min-height: 56px; font-size: 10.5pt; font-weight: 600; margin: 0 20px 88px 0; box-shadow: none; }
 .fab.no-tabs { margin-bottom: 16px; }
 /* The editor's Post/Save (the accent, corners 16, 44 tall). */
 .post-button { background: var(--accent-bg-color); color: var(--accent-fg-color); border-radius: 16px; padding: 0 18px; min-height: 44px; font-weight: 600; }

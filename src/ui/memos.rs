@@ -516,7 +516,7 @@ pub fn fab(win: &Window, scroller: &gtk::ScrolledWindow, text: Option<String>, a
 pub fn timeline(win: &Window, tag: Option<String>, above_tabs: bool) -> gtk::Widget {
     let overlay = gtk::Overlay::new();
     let stack = gtk::Stack::new();
-    let list = MemoList::new(win, if above_tabs { 170 } else { 96 });
+    let list = MemoList::new(win, if above_tabs { 154 } else { 96 });
     stack.add_named(&list.scroller, Some("list"));
     stack.add_named(&loading_view(), Some("loading"));
     let empty_page = if tag.is_none() {
@@ -525,7 +525,7 @@ pub fn timeline(win: &Window, tag: Option<String>, above_tabs: bool) -> gtk::Wid
         message_view("document-edit-symbolic", t("No memos with this tag"), t("Memos you write with this tag show up here."), None)
     };
     if above_tabs {
-        empty_page.set_margin_bottom(80);
+        empty_page.set_margin_bottom(64);
     }
     stack.add_named(&empty_page, Some("empty"));
     stack.set_visible_child_name("loading");

@@ -21,7 +21,7 @@ pub fn view(win: &Window) -> gtk::Widget {
     col.set_margin_start(12);
     col.set_margin_end(12);
     col.set_margin_top(8);
-    col.set_margin_bottom(110);
+    col.set_margin_bottom(94);
     let animated = Rc::new(std::cell::Cell::new(false));
     let ring_cell: Rc<std::cell::RefCell<Option<glib::WeakRef<gtk::DrawingArea>>>> = Rc::new(std::cell::RefCell::new(None));
     {
