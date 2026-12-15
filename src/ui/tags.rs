@@ -271,7 +271,20 @@ fn heatmap(memos: &[MemoEntity]) -> gtk::Widget {
             }
         }
     });
-    adw::StyleManager::default().connect_dark_notify(move |_| dark_check.queue_draw());
+    // Redrawn when dark mode changes; the app-wide StyleManager only holds the heatmap weakly and
+    // lets go of the handler when it goes (the Tags tab is rebuilt as memos change).
+    let weak = dark_check.downgrade();
+    let id = adw::StyleManager::default().connect_dark_notify(move |_| {
+        if let Some(a) = weak.upgrade() {
+            a.queue_draw();
+        }
+    });
+    let id = std::cell::Cell::new(Some(id));
+    dark_check.connect_destroy(move |_| {
+        if let Some(id) = id.take() {
+            adw::StyleManager::default().disconnect(id);
+        }
+    });
     row.append(&area);
     row.upcast()
 }
