@@ -201,6 +201,10 @@ impl BackBar {
         self.title.set_visible(!text.is_empty());
     }
 
+    pub fn title_label(&self) -> &gtk::Label {
+        &self.title
+    }
+
 }
 
 pub fn flat(text: &str, on: impl Fn(&gtk::Button) + 'static) -> gtk::Button {

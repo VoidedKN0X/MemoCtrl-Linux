@@ -69,8 +69,9 @@ Everything MemoCtrl for Android does, on a Linux phone:
   file format as the Android app)
 - **Archive** and **Attachments** pages, and a full-screen picture viewer (swipe, pinch or
   double-tap to zoom)
-- **Share to MemoCtrl**: open text or pictures "with" MemoCtrl from another app, or run
-  `memoctrl --share-text "…" [files…]`; and a **New memo** action on the app icon
+- **Share to MemoCtrl**: open text or pictures "with" MemoCtrl from another app (after turning on
+  Settings → Show in “Open with”; off by default, so MemoCtrl never becomes the phone's app for
+  every text file or picture), or run `memoctrl --share-text "…" [files…]`; and a **New memo** action on the app icon
 - **App lock** with its own PIN (at least 6 digits, PBKDF2 with 600,000 rounds, waits after wrong
   tries) and optional fingerprint unlock (fprintd); your server login stays encrypted with the PIN
   while MemoCtrl is locked; lock again right away, after 1, 5 or 15 minutes or 1 hour away, or only

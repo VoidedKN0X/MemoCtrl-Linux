@@ -31,3 +31,13 @@ and sample hooks) exists only in builds with the `testhooks` cargo feature, whic
 never used by `scripts/make-release.sh` or `scripts/install-phone.sh`:
 `scripts/build-phone.sh --features testhooks`. Logging is quiet by default (warnings and errors only);
 `RUST_LOG=memoctrl=debug` shows more.
+
+### Long runs and large text (test builds)
+
+`MEMOCTRL_TEST_SOAK=5` goes back to the first screen and opens the next tab or screen every 5 s, round and round
+(`MEMOCTRL_TEST_SOAK_ONLY=a,b` only those steps; `blank` is a plain page to compare with), to watch memory,
+threads and file descriptors over 10 minutes. `MEMOCTRL_TEST_FONT=1.25` or `CTRL_FONT_SCALE=1.25` scales text
+like the system's text size and prints `TEST overflow` lines for anything wider than the window.
+`CTRL_TEST_RELEASE=1` reports whether closed screens are freed (release.rs; `=0` keeps their handlers).
+`CTRL_BLUR_TRACK=0` makes a bar blur again on every change (blurbar.rs v5 trackers off).
+Run these in a private headless phoc (WLR_BACKENDS=headless, temp HOME/XDG, private D-Bus, throwaway keyring).

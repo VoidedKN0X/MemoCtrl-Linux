@@ -139,6 +139,10 @@ fn build(win: &Window, col: &gtk::Box) {
         prefs::update(|p| p.external_images = on);
         crate::events::send(Event::Db);
     }));
+    g.add(&switch_row(t("Show in “Open with”"), Some(t("Other apps offer MemoCtrl for text and pictures, to make a memo of them")), Some("document-open-symbolic"), p.open_with, |on| {
+        prefs::update(|p| p.open_with = on);
+        crate::data::openwith::apply(on);
+    }));
     if !local {
         let name = certs::selected_name();
         let w = win.clone();

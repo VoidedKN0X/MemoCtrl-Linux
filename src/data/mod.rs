@@ -10,3 +10,4 @@ pub mod memozip;
 pub mod prefs;
 pub mod repo;
 pub mod ziptasks;
+pub mod openwith;

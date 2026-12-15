@@ -103,6 +103,8 @@ fn main() -> glib::ExitCode {
             gtk::IconTheme::for_display(&display).add_resource_path("/com/vknxworks/MemoCtrl/icons");
         }
         let p = data::prefs::load();
+        #[cfg(feature = "testhooks")]
+        ui::soak::font("MEMOCTRL_TEST_FONT");
         theme::init("/com/vknxworks/MemoCtrl", &p.theme, p.wallpaper_colour, p.reduce_transparency);
         let quit = gio::SimpleAction::new("quit", None);
         let a = app.clone();
@@ -118,6 +120,7 @@ fn main() -> glib::ExitCode {
             data::accounts::load().await;
         });
         bg::start(app);
+        data::openwith::apply(data::prefs::load().open_with);
     });
     app.connect_shutdown(|_| data::db::flush());
     // The .desktop action (Android's "New memo" shortcut) and files or text shared with MemoCtrl.

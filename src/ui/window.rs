@@ -72,6 +72,8 @@ impl Window {
                 }
             });
         }
+        // Closed screens are freed (release.rs).
+        crate::ui::release::watch(&win, &nav);
         win.connect_close_request(|w| {
             crate::data::db::flush();
             if crate::bg::wanted() {
@@ -155,17 +157,27 @@ impl Window {
     pub fn set_select_tab(&self, f: Rc<dyn Fn(&str)>) {
         self.0.select_tab.replace(Some(f));
     }
+    /// Shows that tab (test builds' long runs).
+    #[cfg(feature = "testhooks")]
+    pub fn select_tab(&self, name: &str) {
+        let f = self.0.select_tab.borrow().clone();
+        if let Some(f) = f {
+            f(name);
+        }
+    }
     // ---------- Changes ----------
 
     /// [f] runs on every [event] while [w] is alive.
     pub fn on(&self, event: Event, w: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
         let weak = w.downgrade();
+        // `w` keeps `f` (it goes with w's screen, release.rs); the list only a weak reference (a list
+        // holding `f` kept everything it captured, usually w's whole screen, for as long as the app ran).
+        let f: Rc<dyn Fn()> = Rc::new(f);
+        let f = crate::ui::release::tie(w, f);
         self.0.listeners.borrow_mut().push((
             event,
             Box::new(move || {
-                if weak.upgrade().is_none() {
-                    return false;
-                }
+                let Some(f) = f.upgrade().filter(|_| weak.upgrade().is_some()) else { return false };
                 f();
                 true
             }),

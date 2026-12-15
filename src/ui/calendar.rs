@@ -144,6 +144,11 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     };
     cell.replace(Some(render.clone()));
     unsafe { col.set_data("render", cell.clone()) };
+    // Its closure holds the screen: let go when the screen closes (release.rs).
+    {
+        let c = cell.clone();
+        crate::ui::release::on_close(&col, move || drop(c.take()));
+    }
     {
         let (month, selected, r) = (month.clone(), selected.clone(), render.clone());
         today_b.connect_clicked(move |_| {

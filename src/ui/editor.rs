@@ -501,14 +501,42 @@ pub fn open(win: &Window, start: Start) {
     tv.set_reveal_bottom_bars(true);
     let page = adw::NavigationPage::builder().title(if is_edit { t("Edit memo") } else { t("New memo") }).child(&tv).can_pop(false).build();
     st.page.replace(Some(page.clone()));
+    // A long title (French "Nouveau mémo") that doesn't fit beside Post: Post without its icon,
+    // which leaves the title room.
+    {
+        let (tl, post) = (bar.title_label().clone(), post.downgrade());
+        page.connect_shown(move |_| {
+            let (tl, post) = (tl.clone(), post.clone());
+            glib::idle_add_local_once(move || {
+                if let Some(c) = post.upgrade().and_then(|p| p.child()).and_downcast::<adw::ButtonContent>() {
+                    if tl.layout().is_ellipsized() {
+                        c.set_icon_name("");
+                    }
+                }
+            });
+        });
+    }
 
     // ---------- Wiring ----------
     {
-        let (st, ph) = (st.clone(), placeholder.clone());
+        // Weak: the state holds the buffer (a strong one here kept the editor alive for ever).
+        let (st, ph) = (Rc::downgrade(&st), placeholder.downgrade());
         buffer.connect_changed(move |b| {
-            ph.set_visible(b.char_count() == 0);
+            if let Some(ph) = ph.upgrade() {
+                ph.set_visible(b.char_count() == 0);
+            }
+            let Some(st) = st.upgrade() else { return };
             if !st.applying.get() {
                 st.changed();
+            }
+        });
+    }
+    // Once the editor is closed for good (release.rs): the state holds the page.
+    {
+        let st2 = Rc::downgrade(&st);
+        crate::ui::release::on_close(&tv, move || {
+            if let Some(st) = st2.upgrade() {
+                drop(st.page.take());
             }
         });
     }

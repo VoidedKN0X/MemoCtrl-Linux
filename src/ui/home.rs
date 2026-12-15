@@ -74,7 +74,8 @@ fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static
     for (name, title, icon_name) in tabs {
         let img = gtk::Image::from_icon_name(icon_name);
         img.set_pixel_size(20);
-        let label = gtk::Label::builder().label(*title).css_classes(["ctrl-tab-label"]).build();
+        // Shrinks (ellipsized) when a long name in large text would make the bar wider than the screen.
+        let label = gtk::Label::builder().label(*title).css_classes(["ctrl-tab-label"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
         let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         inner.set_halign(gtk::Align::Center);
         inner.append(&img);
@@ -173,6 +174,30 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         unsafe { std::env::remove_var("MEMOCTRL_PAGE") };
         let w = win.clone();
         gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || crate::ui::you::open_named(&w, &p));
+    }
+    // MEMOCTRL_TEST_SOAK=<secs> (test builds): every few seconds the next tab or screen, for long runs.
+    #[cfg(feature = "testhooks")]
+    if crate::test_mode() {
+        use crate::ui::soak::Step;
+        let mut steps: Vec<Step> = vec![];
+        for tab in ["memos", "tags", "search"] {
+            let w = win.clone();
+            steps.push((tab, Rc::new(move || w.select_tab(tab))));
+        }
+        for p in ["settings", "editor", "accounts", "archive", "calendar", "attachments", "views", "places", "you"] {
+            let w = win.clone();
+            steps.push((p, Rc::new(move || {
+                w.select_tab("memos");
+                if !crate::data::lock::is_locked() {
+                    if p == "you" {
+                        w.push(&crate::ui::you::page(&w));
+                    } else {
+                        crate::ui::you::open_named(&w, p);
+                    }
+                }
+            })));
+        }
+        crate::ui::soak::start(win.widget(), "MEMOCTRL_TEST_SOAK", "MEMOCTRL_TEST_FONT", steps);
     }
     adw::NavigationPage::builder().title("MemoCtrl").tag("home").child(&overlay).build()
 }

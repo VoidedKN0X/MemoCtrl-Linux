@@ -16,6 +16,8 @@
  "MemoCtrl always syncs when you open it. Background sync also runs now and then while it's closed (it keeps running in the background and starts when you log in). It doesn't run while MemoCtrl is locked with the app lock.": "MemoCtrl synchroniseert altijd als je het opent. Synchroniseren op de achtergrond gebeurt ook af en toe terwijl het gesloten is (het blijft op de achtergrond draaien en start als je je aanmeldt). Het gebeurt niet zolang MemoCtrl met de app-vergrendeling vergrendeld is.",
  "MemoCtrl won't send it anymore. It stays in the file you picked it from.": "MemoCtrl stuurt het niet meer mee. Het blijft in het bestand waaruit je het koos.",
  "Memos {version}": "Memos {version}",
+ "Other apps offer MemoCtrl for text and pictures, to make a memo of them": "Andere apps bieden MemoCtrl aan voor tekst en afbeeldingen, om er een memo van te maken",
+ "Show in “Open with”": "Tonen bij “Openen met”",
  "The file needs both the certificate and its private key.": "Het bestand moet zowel het certificaat als de privésleutel bevatten.",
  "Use": "Gebruiken",
  "Yesterday": "Gisteren",

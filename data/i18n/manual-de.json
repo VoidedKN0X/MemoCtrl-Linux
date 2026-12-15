@@ -11,6 +11,8 @@
  "Map": "Karte",
  "MemoCtrl always syncs when you open it. Background sync also runs now and then while it's closed (it keeps running in the background and starts when you log in). It doesn't run while MemoCtrl is locked with the app lock.": "MemoCtrl synchronisiert immer, wenn du es öffnest. Die Hintergrund-Synchronisierung läuft auch ab und zu, wenn es geschlossen ist (es läuft im Hintergrund weiter und startet bei der Anmeldung). Sie läuft nicht, solange MemoCtrl mit der App-Sperre gesperrt ist.",
  "MemoCtrl won't send it anymore. It stays in the file you picked it from.": "MemoCtrl sendet es nicht mehr mit. Es bleibt in der Datei, aus der du es gewählt hast.",
+ "Other apps offer MemoCtrl for text and pictures, to make a memo of them": "Andere Apps bieten MemoCtrl für Text und Bilder an, um ein Memo daraus zu machen",
+ "Show in “Open with”": "In „Öffnen mit“ anzeigen",
  "The file needs both the certificate and its private key.": "Die Datei braucht das Zertifikat und seinen privaten Schlüssel.",
  "Use": "Verwenden",
  "Yesterday": "Gestern",

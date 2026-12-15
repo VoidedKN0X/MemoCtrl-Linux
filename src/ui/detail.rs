@@ -328,6 +328,11 @@ pub fn shared_page(win: &Window, remote_id: &str) -> adw::NavigationPage {
     show_cell.replace(Some(show.clone()));
     // Kept alive by the page.
     unsafe { page.set_data("show", show_cell.clone()) };
+    // Its closure holds the screen: let go when the screen closes (release.rs).
+    {
+        let c = show_cell.clone();
+        crate::ui::release::on_close(&page, move || drop(c.take()));
+    }
     let attempt = Rc::new(Cell::new(0u32));
     let load_cell: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
     let load: Rc<dyn Fn()> = {
@@ -358,6 +363,11 @@ pub fn shared_page(win: &Window, remote_id: &str) -> adw::NavigationPage {
     };
     load_cell.replace(Some(load.clone()));
     unsafe { page.set_data("load", load_cell.clone()) };
+    // Its closure holds the screen: let go when the screen closes (release.rs).
+    {
+        let c = load_cell.clone();
+        crate::ui::release::on_close(&page, move || drop(c.take()));
+    }
     load();
     let l = load.clone();
     win.on(Event::Live, &holder, move || l());

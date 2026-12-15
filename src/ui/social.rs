@@ -87,6 +87,11 @@ pub fn memo_social(win: &Window, memo_id: &str, visibility: Visibility, archived
     };
     reload_cell.replace(Some(reload.clone()));
     unsafe { root.set_data("reload", reload_cell.clone()) };
+    // Its closure holds the screen: let go when the screen closes (release.rs).
+    {
+        let c = reload_cell.clone();
+        crate::ui::release::on_close(&root, move || drop(c.take()));
+    }
     reload();
     let r = reload.clone();
     win.on(Event::Live, &root, move || r());

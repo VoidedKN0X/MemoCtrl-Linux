@@ -92,6 +92,11 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     };
     cell.replace(Some(reload.clone()));
     unsafe { holder.set_data("reload", cell.clone()) };
+    // Its closure holds the screen: let go when the screen closes (release.rs).
+    {
+        let c = cell.clone();
+        crate::ui::release::on_close(&holder, move || drop(c.take()));
+    }
     {
         let (w, r) = (win.clone(), reload.clone());
         add.connect_clicked(move |_| view_dialog(&w, None, r.clone()));
@@ -311,6 +316,11 @@ pub fn view_memos_page(win: &Window, title: &str, filter: &str) -> adw::Navigati
     };
     cell.replace(Some(load.clone()));
     unsafe { stack.set_data("load", cell.clone()) };
+    // Its closure holds the screen: let go when the screen closes (release.rs).
+    {
+        let c = cell.clone();
+        crate::ui::release::on_close(&stack, move || drop(c.take()));
+    }
     {
         let l = load.clone();
         scroller.connect_edge_reached(move |_, pos| {

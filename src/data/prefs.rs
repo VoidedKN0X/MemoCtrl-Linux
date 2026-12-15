@@ -50,6 +50,8 @@ pub struct Prefs {
     pub link_previews: bool,
     /// Draw the Places map on OpenStreetMap's map pictures.
     pub map_tiles: bool,
+    /// Offered in other apps' Open with and Share for text and pictures (data/openwith.rs).
+    pub open_with: bool,
 }
 
 impl Default for Prefs {
@@ -74,6 +76,7 @@ impl Default for Prefs {
             live_updates: true,
             link_previews: true,
             map_tiles: false,
+            open_with: false,
         }
     }
 }
