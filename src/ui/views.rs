@@ -165,9 +165,17 @@ fn view_dialog(win: &Window, existing: Option<SavedView>, done: Rc<dyn Fn()>) {
     }
     {
         let (c, e) = (check.clone(), error.clone());
-        filter.buffer().connect_changed(move |_| {
+        let buffer = filter.buffer();
+        let id = buffer.connect_changed(move |_| {
             e.set_visible(false);
             c();
+        });
+        // The buffer isn't a widget: its handler (which holds the dialog) goes when the dialog closes.
+        let cell = std::cell::RefCell::new(Some(id));
+        crate::ui::release::on_close(&filter, move || {
+            if let Some(id) = cell.borrow_mut().take() {
+                buffer.disconnect(id);
+            }
         });
     }
     // The dialog stays open until the server accepted the view.
