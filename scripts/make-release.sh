@@ -8,7 +8,7 @@ sh scripts/build-phone.sh --release
 R=target/release-pkg/MemoCtrl-Linux-$V-aarch64-alpine
 rm -rf "$R"; mkdir -p "$R"
 cp target/aarch64-unknown-linux-musl/release/memoctrl "$R/"
-cp data/com.vknxworks.MemoCtrl.desktop data/icons/com.vknxworks.MemoCtrl.png LICENSE "$R/"
+cp data/com.vknxworks.MemoCtrl.desktop data/com.vknxworks.MemoCtrl.metainfo.xml data/icons/com.vknxworks.MemoCtrl.png LICENSE "$R/"
 cat > "$R/install.sh" <<'INST'
 #!/bin/sh
 # Installs MemoCtrl for the current user (no root). Run on the phone:  sh install.sh
