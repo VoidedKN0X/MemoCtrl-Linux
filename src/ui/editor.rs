@@ -381,11 +381,16 @@ pub fn open(win: &Window, start: Start) {
     });
 
     // ---------- Header ----------
-    // CtrlBackBar with a close button; what it does is set up below.
-    let bar = BackBar::with_icon(if is_edit { t("Edit memo") } else { t("New memo") }, "window-close-symbolic", t("Close"), Some(Box::new(|| {})));
-    let header = bar.hb.clone();
-    let close = bar.back.clone();
-    header.pack_end(&post);
+    // CtrlBackBar with a close button and Post; what they do is set up below.
+    // A plain row, not a header bar: a header bar keeps its (empty) middle centred, which left the
+    // title only half the width ("Nouveau m…" beside Publier). The title takes all the room left.
+    let close = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Close")).css_classes(["square-button"]).valign(gtk::Align::Center).build();
+    let title_label = gtk::Label::builder().label(if is_edit { t("Edit memo") } else { t("New memo") }).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    header.add_css_class("editor-bar");
+    header.append(&close);
+    header.append(&title_label);
+    header.append(&post);
 
     // ---------- The text and what's attached ----------
     let frame = gtk::Overlay::new();
@@ -504,13 +509,16 @@ pub fn open(win: &Window, start: Start) {
     // A long title (French "Nouveau mémo") that doesn't fit beside Post: Post without its icon,
     // which leaves the title room.
     {
-        let (tl, post) = (bar.title_label().clone(), post.downgrade());
+        let (tl, post) = (title_label.clone(), post.downgrade());
         page.connect_shown(move |_| {
             let (tl, post) = (tl.clone(), post.clone());
             glib::idle_add_local_once(move || {
-                if let Some(c) = post.upgrade().and_then(|p| p.child()).and_downcast::<adw::ButtonContent>() {
-                    if tl.layout().is_ellipsized() {
-                        c.set_icon_name("");
+                let Some(post) = post.upgrade() else { return };
+                if let Some(c) = post.child().and_downcast::<adw::ButtonContent>() {
+                    // The title wants more room than it got (it shows "…"): Post as text only.
+                    let (_, natural, _, _) = tl.measure(gtk::Orientation::Horizontal, -1);
+                    if tl.width() > 0 && natural > tl.width() {
+                        post.set_child(Some(&gtk::Label::new(Some(&c.label()))));
                     }
                 }
             });

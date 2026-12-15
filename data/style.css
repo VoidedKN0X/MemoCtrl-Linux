@@ -70,6 +70,10 @@ headerbar.ctrl-topbar { padding: 10px 14px 10px 14px; min-height: 44px; backgrou
    (CtrlBackBar: start Gutter, end 12). */
 headerbar.ctrl-backbar { padding: 10px 6px 10px 14px; min-height: 48px; background: var(--window-bg-color); box-shadow: none; }
 headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
+/* The editor's top row (a plain box, so the title gets all the room between Close and Post). */
+.editor-bar { padding: 10px 12px 10px 14px; min-height: 48px; background: var(--window-bg-color); }
+.editor-bar > .square-button { margin-right: 14px; }
+.editor-bar > .post-button { margin-left: 8px; }
 .back-title { font-size: 18pt; font-weight: 600; letter-spacing: -0.2px; }
 
 /* Section labels (CtrlType.Label): the system monospace font, 11, wide tracking, muted. */

@@ -168,6 +168,7 @@ pub fn choice_row<T: Clone + PartialEq + 'static>(title: &str, options: Vec<(T, 
 #[derive(Clone)]
 pub struct BackBar {
     pub hb: adw::HeaderBar,
+    #[allow(dead_code)]
     pub back: gtk::Button,
     title: gtk::Label,
 }
@@ -199,10 +200,6 @@ impl BackBar {
     fn set_title(&self, text: &str) {
         self.title.set_label(text);
         self.title.set_visible(!text.is_empty());
-    }
-
-    pub fn title_label(&self) -> &gtk::Label {
-        &self.title
     }
 
 }
