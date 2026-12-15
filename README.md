@@ -7,6 +7,10 @@ your self-hosted [Memos](https://usememos.com/) server, for Linux phones (postma
 Phosh): capture thoughts, links and to-dos like tweeting to yourself. Written in Rust against the
 Memos API, with the Android app's Ctrl Tonal look. No Android runtime, no emulation, no web view.
 
+## Screenshots
+
+<p><img src="data/screenshots/1-memos.png" width="200" alt="Your memos with tasks and tags"> <img src="data/screenshots/2-tags.png" width="200" alt="Tags and activity"> <img src="data/screenshots/3-calendar.png" width="200" alt="Calendar"></p>
+
 ## Install on your phone (postmarketOS / Alpine, aarch64)
 
 **With apk (recommended).** Add the [Ctrl apk repository](https://github.com/VoidedKN0X/ctrl-apk) to the phone once (three commands, in its README), then:

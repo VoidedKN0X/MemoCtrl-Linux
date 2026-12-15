@@ -21,6 +21,24 @@
     </ul>
   </description>
   <launchable type="desktop-id">com.vknxworks.MemoCtrl.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Your memos with tasks and tags</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MemoCtrl-Linux/main/data/screenshots/1-memos.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Tags and activity</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MemoCtrl-Linux/main/data/screenshots/2-tags.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Calendar</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MemoCtrl-Linux/main/data/screenshots/3-calendar.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Settings</caption>
+      <image>https://raw.githubusercontent.com/VoidedKN0X/MemoCtrl-Linux/main/data/screenshots/4-settings.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/VoidedKN0X/MemoCtrl-Linux</url>
   <url type="bugtracker">https://github.com/VoidedKN0X/MemoCtrl-Linux/issues</url>
   <url type="vcs-browser">https://github.com/VoidedKN0X/MemoCtrl-Linux</url>
