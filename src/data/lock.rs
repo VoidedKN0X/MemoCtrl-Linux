@@ -49,20 +49,20 @@ fn attrs(kind: &str) -> HashMap<&'static str, String> {
 }
 
 async fn kr_get(kind: &str) -> Option<Vec<u8>> {
-    let kr = oo7::Keyring::new().await.ok()?;
+    let kr = crate::keyring_open().await?;
     kr.unlock().await.ok();
     let items = kr.search_items(&attrs(kind)).await.ok()?;
     Some(items.first()?.secret().await.ok()?.to_vec())
 }
 
 async fn kr_put(kind: &str, label: &str, value: Vec<u8>) -> bool {
-    let Ok(kr) = oo7::Keyring::new().await else { return false };
+    let Some(kr) = crate::keyring_open().await else { return false };
     kr.unlock().await.ok();
     kr.create_item(label, &attrs(kind), value, true).await.is_ok()
 }
 
 async fn kr_delete(kind: &str) {
-    if let Ok(kr) = oo7::Keyring::new().await {
+    if let Some(kr) = crate::keyring_open().await {
         let _ = kr.delete(&attrs(kind)).await;
     }
 }
@@ -228,17 +228,9 @@ pub async fn unlock_with_pin(pin: String) -> PinResult {
     st.failed += 1;
     let fails = st.failed;
     save_state(&st);
-    let t0 = std::time::Instant::now();
-    let dbg = std::env::var_os("MEMOCTRL_DEBUG").is_some();
     let Some(file) = kr_get("vault").await.and_then(|b| serde_json::from_slice::<VaultFile>(&b).ok()) else { return PinResult::Wrong };
-    if dbg {
-        eprintln!("vault read in {:?}", t0.elapsed());
-    }
     let (Ok(salt), Ok(wrapped)) = (b64().decode(&file.salt), b64().decode(&file.wrapped)) else { return PinResult::Wrong };
     let k = tokio::task::spawn_blocking(move || kek(&pin, &salt)).await.unwrap_or([0u8; 32]);
-    if dbg {
-        eprintln!("key derived after {:?}", t0.elapsed());
-    }
     match aes_open(&k, &wrapped).and_then(|v| <[u8; 32]>::try_from(v.as_slice()).ok()) {
         Some(key) => {
             let mut st = load_state();

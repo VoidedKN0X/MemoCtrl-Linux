@@ -23,7 +23,7 @@ fn first_weekday() -> i64 {
 
 fn month_title(y: i64, m: i64) -> String {
     let d = gtk::glib::DateTime::from_local(y as i32, m as i32, 1, 12, 0, 0.0).ok();
-    let s = d.and_then(|d| d.format("%OB %Y").ok()).map(|s| s.to_string()).unwrap_or_default();
+    let s = d.map(|d| crate::i18n::format_date(&d, "%B %Y")).unwrap_or_default();
     let mut c = s.chars();
     match c.next() {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
@@ -33,7 +33,7 @@ fn month_title(y: i64, m: i64) -> String {
 
 fn long_date(day: i64) -> String {
     let (y, m, d) = ymd(day);
-    gtk::glib::DateTime::from_local(y as i32, m as i32, d as i32, 12, 0, 0.0).ok().and_then(|x| x.format("%A %e %B %Y").ok()).map(|s| s.to_string().split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
+    gtk::glib::DateTime::from_local(y as i32, m as i32, d as i32, 12, 0, 0.0).ok().map(|x| crate::i18n::format_date(&x, "%A %e %B %Y")).map(|s| s.to_string().split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
 }
 
 pub fn page(win: &Window) -> adw::NavigationPage {
@@ -85,7 +85,7 @@ pub fn page(win: &Window) -> adw::NavigationPage {
                 let first = first_weekday();
                 for i in 0..7 {
                     let wd = (first - 1 + i) % 7 + 1;
-                    let d = gtk::glib::DateTime::from_local(2024, 1, wd as i32, 12, 0, 0.0).ok().and_then(|d| d.format("%a").ok()).map(|s| s.to_uppercase()).unwrap_or_default();
+                    let d = gtk::glib::DateTime::from_local(2024, 1, wd as i32, 12, 0, 0.0).ok().map(|d| crate::i18n::format_date(&d, "%a")).map(|s| s.to_uppercase()).unwrap_or_default();
                     grid.attach(&gtk::Label::builder().label(d).css_classes(["ctrl-label"]).margin_top(6).margin_bottom(6).build(), i as i32, 0, 1, 1);
                 }
                 let first_day = day_of(y, m, 1);

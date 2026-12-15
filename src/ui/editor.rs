@@ -267,7 +267,9 @@ impl State {
     fn close(&self) {
         self.exiting.set(true);
         self.win.set_before_lock(None);
-        if let Some(p) = self.page.borrow().as_ref() {
+        // Cloned out first: popping runs handlers that may touch the page cell.
+        let page = self.page.borrow().clone();
+        if let Some(p) = page.as_ref() {
             if self.win.nav().visible_page().as_ref() == Some(p) {
                 self.win.pop();
             } else {
@@ -640,7 +642,8 @@ pub fn open(win: &Window, start: Start) {
     st.update_post();
     win.push(&page);
     // For checking the recorder on a device (with MEMOCTRL_TEST_AUDIO_SRC).
-    if std::env::var("MEMOCTRL_TEST_VOICE").is_ok() {
+    if crate::hook!("MEMOCTRL_TEST_VOICE").is_ok() {
+        #[cfg(feature = "testhooks")]
         unsafe { std::env::remove_var("MEMOCTRL_TEST_VOICE") };
         let st2 = st.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || voice_dialog(&st2));
@@ -1015,7 +1018,7 @@ fn voice_dialog(st: &Rc<State>) {
     d.set_close_response("discard");
     d.set_can_close(true);
     // For checking the recorder on a device without its microphone: MEMOCTRL_TEST_AUDIO_SRC=audiotestsrc.
-    let source = std::env::var("MEMOCTRL_TEST_AUDIO_SRC").ok().filter(|s| s == "audiotestsrc").map(|s| format!("{s} is-live=true")).unwrap_or_else(|| "autoaudiosrc".into());
+    let source = crate::hook!("MEMOCTRL_TEST_AUDIO_SRC").ok().filter(|s| s == "audiotestsrc").map(|s| format!("{s} is-live=true")).unwrap_or_else(|| "autoaudiosrc".into());
     let pipeline = gst::parse::launch(&format!("{source} ! audioconvert ! audioresample ! opusenc bitrate=64000 ! oggmux ! filesink location=\"{}\"", file.display().to_string().replace('"', "")))
         .ok()
         .and_then(|p| p.downcast::<gst::Pipeline>().ok());
@@ -1077,9 +1080,7 @@ fn voice_dialog(st: &Rc<State>) {
             finish();
         }
         let ok = std::fs::metadata(&file).map(|m| m.len() > 0).unwrap_or(false);
-        if std::env::var_os("MEMOCTRL_DEBUG").is_some() {
-            eprintln!("voice: response {r}, file {:?} size {:?}", file, std::fs::metadata(&file).map(|m| m.len()));
-        }
+        tracing::debug!("voice: response {r}, size {:?}", std::fs::metadata(&file).map(|m| m.len()));
         if r == "attach" && ok {
             upload_all(&st2, vec![file.clone()]);
         }
@@ -1087,7 +1088,8 @@ fn voice_dialog(st: &Rc<State>) {
     });
     d.present(Some(st.win.widget()));
     // For checking on a device: MEMOCTRL_TEST_VOICE=attach stops and attaches after 3 seconds.
-    if std::env::var("MEMOCTRL_TEST_VOICE_ATTACH").is_ok() {
+    if crate::hook!("MEMOCTRL_TEST_VOICE_ATTACH").is_ok() {
+        #[cfg(feature = "testhooks")]
         unsafe { std::env::remove_var("MEMOCTRL_TEST_VOICE_ATTACH") };
         let d2 = d.clone();
         glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {

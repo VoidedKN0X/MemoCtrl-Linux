@@ -41,7 +41,7 @@ pub fn to_pem(bytes: &[u8], password: &str) -> Result<String, String> {
 
 /// Uses [pem] from now on for every server, under [name].
 pub async fn select(pem: String, name: String) -> bool {
-    let Ok(kr) = oo7::Keyring::new().await else { return false };
+    let Some(kr) = crate::keyring_open().await else { return false };
     kr.unlock().await.ok();
     if kr.create_item("MemoCtrl client certificate", &attrs(), pem.as_bytes().to_vec(), true).await.is_err() {
         return false;
@@ -57,7 +57,7 @@ pub async fn select(pem: String, name: String) -> bool {
 
 /// "Stop using the certificate".
 pub async fn clear() {
-    if let Ok(kr) = oo7::Keyring::new().await {
+    if let Some(kr) = crate::keyring_open().await {
         let _ = kr.delete(&attrs()).await;
     }
     let _ = std::fs::remove_file(name_path());
@@ -69,7 +69,7 @@ pub async fn load() {
     if selected_name().is_none() {
         return;
     }
-    let Ok(kr) = oo7::Keyring::new().await else { return };
+    let Some(kr) = crate::keyring_open().await else { return };
     kr.unlock().await.ok();
     let Ok(items) = kr.search_items(&attrs()).await else { return };
     let Some(item) = items.first() else { return };

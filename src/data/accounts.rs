@@ -188,7 +188,7 @@ fn attrs(key: &str) -> HashMap<&'static str, String> {
 }
 
 async fn keyring() -> Option<oo7::Keyring> {
-    let kr = oo7::Keyring::new().await.ok()?;
+    let kr = crate::keyring_open().await?;
     kr.unlock().await.ok();
     Some(kr)
 }

@@ -55,7 +55,7 @@ fn surface_of(tex: &gdk::Texture) -> Option<cairo::ImageSurface> {
 
 pub fn page(win: &Window) -> adw::NavigationPage {
     let header = BackBar::new(t("Places"), None).hb;
-    let map_b = gtk::Button::builder().icon_name("memoctrl-map-symbolic").build();
+    let map_b = gtk::Button::builder().icon_name("memoctrl-map-symbolic").tooltip_text(crate::i18n::t("Map")).build();
     header.pack_end(&map_b);
     let stack = gtk::Stack::new();
     let empty = message_view("location-services-disabled-symbolic", t("No memos with a location"), t("Add a location to a memo in the editor and it shows up here."), None);

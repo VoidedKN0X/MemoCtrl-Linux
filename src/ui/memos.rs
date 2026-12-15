@@ -69,12 +69,12 @@ pub fn relative_time(ms: i64) -> String {
     }
     let Some(d) = crate::util::local(ms) else { return String::new() };
     let this_year = crate::util::local(now).map(|n| n.year()) == Some(d.year());
-    d.format(if this_year { "%e %b" } else { "%e %b %Y" }).map(|s| s.trim().to_string()).unwrap_or_default()
+    crate::i18n::format_date(&d, if this_year { "%e %b" } else { "%e %b %Y" }).trim().to_string()
 }
 
 /// "1 May 2024, 14:05" (a long date and a short time).
 pub fn full_date_time(ms: i64) -> String {
-    crate::util::local(ms).and_then(|d| d.format("%e %B %Y, %H:%M").ok()).map(|s| s.trim().to_string()).unwrap_or_default()
+    crate::util::local(ms).map(|d| crate::i18n::format_date(&d, "%e %B %Y, %H:%M")).map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
 // ---------- Cards ----------

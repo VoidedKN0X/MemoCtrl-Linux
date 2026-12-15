@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! MemoCtrl for Linux phones: notes on your self-hosted Memos server, on GTK4/libadwaita.
 
+/// A test or debug hook from the environment (`MEMOCTRL_PAGE`, …): only in builds with the
+/// `testhooks` feature; release builds neither read nor contain them.
+#[macro_export]
+macro_rules! hook {
+    ($name:literal) => {{
+        #[cfg(feature = "testhooks")]
+        let v = std::env::var($name);
+        #[cfg(not(feature = "testhooks"))]
+        let v: Result<String, std::env::VarError> = Err(std::env::VarError::NotPresent);
+        v
+    }};
+}
+
 mod api;
 mod bg;
 mod data;
@@ -21,12 +34,27 @@ pub const APP_ID: &str = "com.vknxworks.MemoCtrl";
 /// touches the MemoCtrl you use or its accounts.
 pub fn test_mode() -> bool {
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *T.get_or_init(|| std::env::var_os("MEMOCTRL_TEST").is_some())
+    *T.get_or_init(|| hook!("MEMOCTRL_TEST").is_ok())
 }
 
 /// The application ID (also the keyring items' "application" attribute).
 pub fn app_id() -> &'static str {
-    if test_mode() { "com.vknxworks.MemoCtrl.Test" } else { APP_ID }
+    #[cfg(feature = "testhooks")]
+    if test_mode() {
+        return "com.vknxworks.MemoCtrl.Test";
+    }
+    APP_ID
+}
+
+/// The command that starts MemoCtrl at login: the installed ~/.local/bin/memoctrl when it's there
+/// (never "/path (deleted)", which /proc/self/exe gives while an update replaces the binary).
+pub fn exe_path() -> String {
+    let installed = glib::home_dir().join(".local/bin/memoctrl");
+    if installed.is_file() && !test_mode() {
+        return installed.display().to_string();
+    }
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "memoctrl".into());
+    exe.strip_suffix(" (deleted)").unwrap_or(&exe).to_string()
 }
 
 thread_local! {
@@ -52,6 +80,17 @@ pub fn haptic(event: &'static str) {
             });
         }
     }
+}
+
+/// How long a keyring (Secret Service) call may take before giving up, instead of hanging the
+/// window when the keyring is locked and its prompt never shows.
+pub const KEYRING_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The keyring, opened and unlocked, or None after [KEYRING_WAIT].
+pub async fn keyring_open() -> Option<oo7::Keyring> {
+    let kr = tokio::time::timeout(KEYRING_WAIT, oo7::Keyring::new()).await.ok()?.ok()?;
+    let _ = tokio::time::timeout(KEYRING_WAIT, kr.unlock()).await;
+    Some(kr)
 }
 
 fn main() -> glib::ExitCode {

@@ -256,10 +256,15 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
         });
     }
     // For checking the sign-in on a device against a test server: MEMOCTRL_TEST_SIGNIN=address|user|password.
-    if let Ok(v) = std::env::var("MEMOCTRL_TEST_SIGNIN") {
+    if let Ok(v) = crate::hook!("MEMOCTRL_TEST_SIGNIN") {
+        #[cfg(feature = "testhooks")]
         unsafe { std::env::remove_var("MEMOCTRL_TEST_SIGNIN") };
         let parts: Vec<String> = v.splitn(3, '|').map(str::to_string).collect();
-        if parts.len() == 3 {
+        if v == "local" {
+            // MEMOCTRL_TEST_SIGNIN=local: "Use without a server".
+            let l = local_b.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || l.emit_clicked());
+        } else if parts.len() == 3 {
             address.set_text(&parts[0]);
             username.set_text(&parts[1]);
             password.set_text(&parts[2]);

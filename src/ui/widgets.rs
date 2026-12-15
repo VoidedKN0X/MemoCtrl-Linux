@@ -278,9 +278,10 @@ pub fn copy(text: &str) {
 
 /// For checking flows on a device: MEMOCTRL_AUTO=ok answers the next dialog with "ok" after 3 seconds.
 pub fn auto_respond(d: &adw::AlertDialog) {
-    if std::env::var("MEMOCTRL_AUTO").as_deref() != Ok("ok") {
+    if crate::hook!("MEMOCTRL_AUTO").as_deref() != Ok("ok") {
         return;
     }
+    #[cfg(feature = "testhooks")]
     unsafe { std::env::remove_var("MEMOCTRL_AUTO") };
     let d = d.clone();
     glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {

@@ -123,13 +123,16 @@ pub fn update(f: impl FnOnce(&mut Prefs)) -> Prefs {
 
 /// Runs MemoCtrl at login with --background while background sync is on.
 pub fn set_autostart(on: bool) {
+    if crate::test_mode() {
+        return; // a test instance never starts at login
+    }
     let dir = gtk::glib::user_config_dir().join("autostart");
     let file = dir.join("com.vknxworks.MemoCtrl.Background.desktop");
     if !on {
         let _ = std::fs::remove_file(file);
         return;
     }
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "memoctrl".into());
+    let exe = crate::exe_path();
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::write(
         file,

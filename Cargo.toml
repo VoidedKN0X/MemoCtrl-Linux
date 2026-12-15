@@ -5,6 +5,12 @@ edition = "2024"
 license = "GPL-3.0-only"
 description = "MemoCtrl for Linux phones: notes on your self-hosted Memos server (GTK4/libadwaita)"
 
+[features]
+default = []
+# Test and measuring hooks (MEMOCTRL_TEST, MEMOCTRL_TAB/PAGE, frame timing…). Off in release
+# builds; never enabled by the release scripts.
+testhooks = []
+
 [dependencies]
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_20"] }

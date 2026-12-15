@@ -102,6 +102,7 @@ fn ring_hero(value: &str, label_text: &str, animate: bool) -> (gtk::Widget, gtk:
     let area = gtk::DrawingArea::builder().content_width(SIZE).content_height(SIZE).halign(gtk::Align::Center).build();
     let shown = Rc::new(std::cell::Cell::new(if animate { 0.0f64 } else { 1.0 }));
     let sh = shown.clone();
+    let sh_glow = shown.clone();
     area.set_draw_func(move |_, cr, w, h| {
         let pal = crate::theme::palette();
         let size = w.min(h) as f64;
@@ -118,15 +119,6 @@ fn ring_hero(value: &str, label_text: &str, animate: bool) -> (gtk::Widget, gtk:
         }
         let start = -std::f64::consts::FRAC_PI_2;
         let light = pal.accent.lerp(crate::theme::Rgb(1.0, 1.0, 1.0), 0.45);
-        // The glow: wide, faint strokes under the ring, in place of Compose's 14dp blur.
-        let glow = if pal.dark { 0.55 } else { 0.35 };
-        cr.set_line_cap(gtk::cairo::LineCap::Round);
-        for (extra, a) in [(26.0, 0.10), (16.0, 0.16), (8.0, 0.24)] {
-            set(pal.accent, glow * a);
-            cr.set_line_width(STROKE + extra);
-            cr.arc(cx, cy, r, start, start + sweep);
-            let _ = cr.stroke();
-        }
         // Drawn in short pieces so the colour runs along the ring: accent, lighter halfway round, accent.
         cr.set_line_width(STROKE);
         let n = ((sweep / std::f64::consts::TAU) * 120.0).ceil().max(1.0) as usize;
@@ -151,9 +143,28 @@ fn ring_hero(value: &str, label_text: &str, animate: bool) -> (gtk::Widget, gtk:
             if p >= 1.0 { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
         });
     }
+    // The glow: the lit arc again at 55% (dark) or 35% (light), blurred 14 dp under the ring
+    // (Pulse.kt's Modifier.blur on a copy).
+    let sh2 = sh_glow;
+    let glow = crate::ui::glow::Glow::new(&area, 14.0, move |cr, w, h| {
+        let frac = sh2.get();
+        if frac <= 0.0 {
+            return;
+        }
+        let pal = crate::theme::palette();
+        let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+        let r = w.min(h) as f64 / 2.0 - (STROKE / 2.0 + 8.0);
+        let a = if pal.dark { 0.55 } else { 0.35 };
+        cr.set_source_rgba(pal.accent.0 as f64, pal.accent.1 as f64, pal.accent.2 as f64, a);
+        cr.set_line_width(STROKE);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        let start = -std::f64::consts::FRAC_PI_2;
+        cr.arc(cx, cy, r, start, start + frac * std::f64::consts::TAU);
+        let _ = cr.stroke();
+    });
     let o = gtk::Overlay::new();
     o.set_halign(gtk::Align::Center);
-    o.set_child(Some(&area));
+    o.set_child(Some(&glow));
     let inner = vbox(0);
     inner.set_halign(gtk::Align::Center);
     inner.set_valign(gtk::Align::Center);
@@ -190,7 +201,7 @@ fn first_weekday() -> i64 {
 fn day_name(weekday: i64) -> String {
     // 2024-01-01 was a Monday.
     let d = glib::DateTime::from_local(2024, 1, (weekday as i32).clamp(1, 7), 12, 0, 0.0).ok();
-    d.and_then(|d| d.format("%a").ok()).map(|s| s.to_uppercase()).unwrap_or_default()
+    d.map(|d| crate::i18n::format_date(&d, "%a")).map(|s| s.to_uppercase()).unwrap_or_default()
 }
 
 /// A square per day, weeks as columns, today at the bottom right. Darker means more memos that day.

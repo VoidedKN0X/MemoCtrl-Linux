@@ -49,6 +49,29 @@ impl Window {
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&nav));
         let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(294).content(&toasts).build();
+        // No text field takes the focus by itself (that pops up the phone's keyboard when a page
+        // or tab opens): only after you touch the window or use its keys.
+        {
+            let touched = std::rc::Rc::new(std::cell::Cell::new(false));
+            let click = gtk::GestureClick::new();
+            click.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let t = touched.clone();
+            click.connect_pressed(move |_, _, _, _| t.set(true));
+            win.add_controller(click);
+            let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let t = touched.clone();
+            keys.connect_key_pressed(move |_, _, _, _| {
+                t.set(true);
+                gtk::glib::Propagation::Proceed
+            });
+            win.add_controller(keys);
+            win.connect_focus_widget_notify(move |w| {
+                if !touched.get() && gtk::prelude::GtkWindowExt::focus(w).is_some_and(|f| f.is::<gtk::Text>()) {
+                    gtk::prelude::GtkWindowExt::set_focus(w, None::<&gtk::Widget>);
+                }
+            });
+        }
         win.connect_close_request(|w| {
             crate::data::db::flush();
             if crate::bg::wanted() {
