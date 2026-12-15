@@ -118,6 +118,8 @@ pub fn format_date(d: &gtk::glib::DateTime, fmt: &str) -> String {
         };
         match (name, spec) {
             (Some(n), _) => out.push_str(n),
+            // GLib pads %e with a figure space (U+2007), which shows as a wide gap.
+            (None, Some('e')) if full == "e" => out.push_str(&d.day_of_month().to_string()),
             (None, Some(_)) => out.push_str(&d.format(&format!("%{full}")).map(|s| s.to_string()).unwrap_or_default()),
             (None, None) => out.push('%'),
         }
@@ -136,6 +138,8 @@ mod date_tests {
         // from GLib, modifiers kept.
         assert_eq!(super::format_date(&d, "%a %-d %b %Y, %H:%M"), "Mon 14 Dec 2026, 09:05");
         assert_eq!(super::format_date(&d, "%A %e %B"), "Monday 14 December");
+        let d9 = gtk::glib::DateTime::from_utc(2026, 12, 9, 9, 5, 0.0).unwrap();
+        assert_eq!(super::format_date(&d9, "%a %e %b"), "Wed 9 Dec");
         assert_eq!(super::format_date(&d, "100%% sure"), "100% sure");
         assert_eq!(super::format_date(&d, "trailing %"), "trailing %");
     }
