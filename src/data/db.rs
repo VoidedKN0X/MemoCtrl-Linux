@@ -10,6 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use super::sealed;
 use crate::api::{Location, Visibility};
 
 /// A memo kept on the phone. Every change is saved here first and synced to the server after.
@@ -88,10 +89,22 @@ fn path() -> PathBuf {
     gtk::glib::user_data_dir().join("memoctrl").join("memos.json")
 }
 
+/// The store on disk is sealed and the keyring couldn't be reached when it was loaded: the memos
+/// shown are not what is saved, so nothing is written over the file ([flush]).
+static LOCKED: AtomicBool = AtomicBool::new(false);
+
 fn with<T>(f: impl FnOnce(&mut Store) -> T) -> T {
     let mut g = STORE.lock().unwrap();
     if g.is_none() {
-        *g = Some(std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+        // Sealed at rest ([sealed]); a file from before 1.0.8 is read as it is and sealed in place.
+        *g = Some(match sealed::read(&path()) {
+            sealed::Read::Data(b) => serde_json::from_slice(&b).unwrap_or_default(),
+            sealed::Read::Missing => Store::default(),
+            sealed::Read::Locked => {
+                LOCKED.store(true, Ordering::SeqCst);
+                Store::default()
+            }
+        });
     }
     f(g.as_mut().unwrap())
 }
@@ -136,14 +149,8 @@ pub fn flush() {
             None => return,
         }
     };
-    let p = path();
-    if let Some(d) = p.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let tmp = p.with_extension("tmp");
-    if std::fs::write(&tmp, &bytes).is_ok() {
-        let _ = std::fs::rename(&tmp, &p);
-    } else {
+    // Never over a sealed store that couldn't be opened this time.
+    if LOCKED.load(Ordering::SeqCst) || sealed::write(&path(), &bytes).is_err() {
         DIRTY.store(true, Ordering::SeqCst);
     }
 }

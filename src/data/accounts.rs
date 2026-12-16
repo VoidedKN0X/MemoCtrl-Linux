@@ -443,6 +443,10 @@ fn device_name() -> String {
 /// Checks the server and the login, then saves and switches to the account.
 pub async fn sign_in(address: &str, creds: Credentials, label: &str, allow_newer: bool) -> Result<Account, SignInError> {
     let (host, explicit) = normalize(address)?;
+    // A new server over plain HTTP only on your own network or VPN.
+    if crate::nethost::public_plain_http(&host) {
+        return Err(ApiError::api(t(crate::nethost::REFUSED).to_string()).into());
+    }
     // Only reached for an http:// address the user typed or confirmed.
     api::allow_cleartext(&host);
     let (server_api, version) = match detect(&host).await {
@@ -457,10 +461,12 @@ pub async fn sign_in(address: &str, creds: Credentials, label: &str, allow_newer
             return Err(ApiError::api(f("Secure connection failed: {detail}. If your server only supports plain HTTP, type http:// in front of the address.", &[("detail", &if d.is_empty() { t("TLS error").to_string() } else { d })])).into());
         }
         Err(e) => {
-            if explicit {
+            let http = format!("http://{}", host.trim_start_matches("https://"));
+            // Plain HTTP is only offered for an address on your own network or VPN.
+            if explicit || crate::nethost::public_plain_http(&http) {
                 return Err(e.into());
             }
-            return Err(SignInError::HttpFallback(format!("http://{}", host.trim_start_matches("https://"))));
+            return Err(SignInError::HttpFallback(http));
         }
     };
     match verdict(server_api, &version) {

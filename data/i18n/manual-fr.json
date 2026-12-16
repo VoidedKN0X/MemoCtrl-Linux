@@ -21,5 +21,6 @@
  "{n} hour ago": "il y a {n} heure",
  "{n} hours ago": "il y a {n} heures",
  "{n} minute ago": "il y a {n} minute",
- "{n} minutes ago": "il y a {n} minutes"
+ "{n} minutes ago": "il y a {n} minutes",
+ "Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Le HTTP non chiffré n'est autorisé que pour les adresses de votre propre réseau ou VPN. Utilisez https:// pour ce serveur."
 }

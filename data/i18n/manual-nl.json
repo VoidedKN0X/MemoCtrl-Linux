@@ -31,5 +31,6 @@
  "{n} hours ago": "{n} uur geleden",
  "{n} minute ago": "{n} minuut geleden",
  "{n} minutes ago": "{n} minuten geleden",
- "{setting}: {old} → {new}": "{setting}: {old} → {new}"
+ "{setting}: {old} → {new}": "{setting}: {old} → {new}",
+ "Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Gewone HTTP is alleen toegestaan voor adressen op je eigen netwerk of VPN. Gebruik https:// voor deze server."
 }

@@ -485,5 +485,6 @@
 "{setting}: {old} → {new}": "{setting}: {old} → {new}",
 "…the answer to life, the universe and everything 🌌": "…het antwoord op het leven, het universum en alles 🌌",
 "−180 to 180": "−180 tot 180",
-"−90 to 90": "−90 tot 90"
+"−90 to 90": "−90 tot 90",
+"Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Gewone HTTP is alleen toegestaan voor adressen op je eigen netwerk of VPN. Gebruik https:// voor deze server."
 }

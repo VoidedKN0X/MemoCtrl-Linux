@@ -160,5 +160,6 @@ headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 /* The app lock */
 .lock-badge { border-radius: 24px; background: var(--accent-bg-color); color: var(--accent-fg-color); min-width: 72px; min-height: 72px; }
 .pin-dots { font-size: 21pt; letter-spacing: 8px; color: var(--window-fg-color); }
+.pin-dots.pin-dots-long { font-size: 14pt; letter-spacing: 4px; }
 .pin-key { min-width: 72px; min-height: 56px; font-size: 16.5pt; border-radius: 999px; }
 .voice-time { font-size: 22.5pt; font-weight: 500; font-feature-settings: "tnum"; }

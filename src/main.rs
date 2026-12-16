@@ -15,6 +15,7 @@ macro_rules! hook {
 }
 
 mod api;
+mod nethost;
 mod bg;
 mod data;
 mod events;
@@ -93,12 +94,47 @@ pub async fn keyring_open() -> Option<oo7::Keyring> {
     Some(kr)
 }
 
+/// The app's own folders are private to you (0700), whatever the files in them were made with:
+/// other accounts on the phone, and anything that copies folders by their mode, stay out.
+fn private_folders() {
+    use std::os::unix::fs::PermissionsExt;
+    for d in [glib::user_config_dir(), glib::user_data_dir(), glib::user_cache_dir()] {
+        let d = d.join("memoctrl");
+        if d.is_dir() {
+            let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+}
+
 fn main() -> glib::ExitCode {
+    private_folders();
+    data::guard::harden_process();
     let _ = rt::rt();
+    // The app lock's state in the keyring and in the app's files are brought in line, off the start
+    // path (it asks the keyring). A lock that was taken off by deleting a file comes back on.
+    std::thread::spawn(|| {
+        if data::lock::reconcile() {
+            gtk::glib::MainContext::default().invoke(|| {
+                match ui::window::Window::current() {
+                    Some(w) => w.show_lock(),
+                    None => data::lock::lock(),
+                }
+            });
+        }
+    });
     gio::resources_register_include!("memoctrl.gresource").expect("bundled resources");
     let _ = gst::init();
     let app = adw::Application::builder().application_id(app_id()).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {
+        // The phone locks its screen or goes to sleep: MemoCtrl locks with it.
+        data::guard::on_screen_lock(|| {
+            if data::lock::enabled() {
+                match ui::window::Window::current() {
+                    Some(w) => w.show_lock(),
+                    None => data::lock::lock(),
+                }
+            }
+        });
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::IconTheme::for_display(&display).add_resource_path("/com/vknxworks/MemoCtrl/icons");
         }

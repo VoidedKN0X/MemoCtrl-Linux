@@ -485,5 +485,6 @@
 "{setting}: {old} → {new}": "{setting}: {old} → {new}",
 "…the answer to life, the universe and everything 🌌": "…die Antwort auf die Frage nach dem Leben, dem Universum und dem ganzen Rest 🌌",
 "−180 to 180": "−180 bis 180",
-"−90 to 90": "−90 bis 90"
+"−90 to 90": "−90 bis 90",
+"Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Unverschlüsseltes HTTP ist nur für Adressen in deinem eigenen Netzwerk oder VPN erlaubt. Verwende https:// für diesen Server."
 }
