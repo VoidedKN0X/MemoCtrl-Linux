@@ -1,6 +1,6 @@
 # MemoCtrl for Linux phones
 
-[![Tests](https://github.com/VoidedKN0X/MemoCtrl-Linux/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/VoidedKN0X/MemoCtrl-Linux/actions/workflows/ci.yml)
+[![Tests](https://github.com/VoidedKN0X/MemoCtrl-Linux/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/VoidedKN0X/MemoCtrl-Linux/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/VoidedKN0X/MemoCtrl-Linux?label=release)](https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/latest) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 A native GTK4/libadwaita version of [MemoCtrl](https://github.com/VoidedKN0X/MemoCtrl), the app for
 your self-hosted [Memos](https://usememos.com/) server, for Linux phones (postmarketOS/Alpine,
@@ -10,32 +10,6 @@ Memos API, with the Android app's Ctrl Tonal look. No Android runtime, no emulat
 ## Screenshots
 
 <p><img src="data/screenshots/1-memos.png" width="200" alt="Your memos with tasks and tags"> <img src="data/screenshots/2-tags.png" width="200" alt="Tags and activity"> <img src="data/screenshots/3-calendar.png" width="200" alt="Calendar"></p>
-
-## Install on your phone (postmarketOS / Alpine, aarch64)
-
-**With apk (recommended).** Add the [Ctrl apk repository](https://github.com/VoidedKN0X/ctrl-apk) to the phone once (three commands, in its README), then:
-
-```sh
-sudo apk add memoctrl
-```
-
-It installs in `/usr` with everything it needs, and updates with the rest of the system (`sudo apk upgrade`, or GNOME Software's updates).
-
-**Or by hand, from a release:**
-
-Download `MemoCtrl-Linux-<version>-aarch64-alpine.tar.gz` from the
-[latest release](https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/latest), then on the phone:
-
-```sh
-sudo apk add gtk4.0 libadwaita gnome-keyring gst-plugins-base gst-plugins-good
-tar xzf MemoCtrl-Linux-*-aarch64-alpine.tar.gz && cd MemoCtrl-Linux-*-aarch64-alpine
-sh install.sh
-```
-
-Open MemoCtrl, enter your Memos address (like `https://memos.example.com`; without `http://`
-MemoCtrl uses HTTPS) and sign in with your Memos username and password, or an access token. No
-server? Tap **Use without a server**. Memos 0.21, or Memos 0.27 to 0.31 (newer versions ask before
-you continue).
 
 ## Features
 
@@ -108,10 +82,51 @@ Your login (the access token) is kept in the keyring (gnome-keyring), never in a
 no analytics or tracking; it only talks to your own Memos server (and openstreetmap.org for the
 Places map, only after you turn that on).
 
+## Install on your phone (postmarketOS / Alpine, aarch64)
+
+**With apk (recommended).** Add the [Ctrl apk repository](https://github.com/VoidedKN0X/ctrl-apk) to the phone once (three commands, in its README), then:
+
+```sh
+sudo apk add memoctrl
+```
+
+It installs in `/usr` with everything it needs, and updates with the rest of the system (`sudo apk upgrade`, or GNOME Software's updates).
+
+**Or by hand, from a release:**
+
+Download `MemoCtrl-Linux-<version>-aarch64-alpine.tar.gz` from the
+[latest release](https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/latest), then on the phone:
+
+```sh
+sudo apk add gtk4.0 libadwaita gnome-keyring gst-plugins-base gst-plugins-good
+tar xzf MemoCtrl-Linux-*-aarch64-alpine.tar.gz && cd MemoCtrl-Linux-*-aarch64-alpine
+sh install.sh
+```
+
+Open MemoCtrl, enter your Memos address (like `https://memos.example.com`; without `http://`
+MemoCtrl uses HTTPS) and sign in with your Memos username and password, or an access token. No
+server? Tap **Use without a server**. Memos 0.21, or Memos 0.27 to 0.31 (newer versions ask before
+you continue).
+
+## Built by GitHub
+
+**Built by GitHub, not on a personal computer.** Releases are built by [GitHub Actions](.github/workflows/ci.yml)
+from the code in this repository, natively on aarch64 in Alpine edge, after the tests pass; the job that
+builds has no secrets and the job that publishes runs none of the app's code.
+
+**Check a download.** Compare `sha256sum MemoCtrl-Linux-<version>-aarch64-alpine.tar.gz` with the SHA-256 in
+the release notes, and check where it was built with the [GitHub CLI](https://cli.github.com/):
+`gh attestation verify MemoCtrl-Linux-<version>-aarch64-alpine.tar.gz -R VoidedKN0X/MemoCtrl-Linux --signer-workflow VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml`
+(the release workflow is shared by all Ctrl apps and lives in the Ctrl apk repository).
+
 ## Privacy
 
 MemoCtrl talks only to your own Memos servers. Sign-ins are kept in the phone's keyring; it has no analytics and writes no log files.
 Developers: see [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## Security
+
+Found a security problem? Please don't open a public issue: [report it privately](https://github.com/VoidedKN0X/MemoCtrl-Linux/security/advisories/new). [SECURITY.md](SECURITY.md) says what counts, which versions get fixes and how releases are built and protected.
 
 ## The Ctrl series
 
@@ -172,18 +187,7 @@ Native apps for self-hosted services and everyday tools, all with the same desig
 | WakeCtrl | Keep the screen awake, per app or while charging | [WakeCtrl](https://github.com/VoidedKN0X/WakeCtrl) | – |
 | WrtCtrl | Manage your OpenWrt router | [WrtCtrl](https://github.com/VoidedKN0X/WrtCtrl) | [WrtCtrl-Linux](https://github.com/VoidedKN0X/WrtCtrl-Linux) |
 
-## Built by GitHub
-
-**Built by GitHub, not on a personal computer.** Releases are built by [GitHub Actions](.github/workflows/ci.yml)
-from the code in this repository, natively on aarch64 in Alpine edge, after the tests pass; the job that
-builds has no secrets and the job that publishes runs none of the app's code.
-
-**Check a download.** Compare `sha256sum MemoCtrl-Linux-<version>-aarch64-alpine.tar.gz` with the SHA-256 in
-the release notes, and check where it was built with the [GitHub CLI](https://cli.github.com/):
-`gh attestation verify MemoCtrl-Linux-<version>-aarch64-alpine.tar.gz -R VoidedKN0X/MemoCtrl-Linux --signer-workflow VoidedKN0X/ctrl-apk/.github/workflows/app-release.yml`
-(the release workflow is shared by all Ctrl apps and lives in the Ctrl apk repository).
-
-## Licence
+## License
 
 GPL-3.0-only, like MemoCtrl. MemoCtrl is an independent app and isn't made by or affiliated with the
 Memos project.
