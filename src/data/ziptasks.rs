@@ -119,7 +119,7 @@ pub fn export(repo: Arc<Repo>, server: Option<String>, token: Option<String>, us
                 if cancel.load(Ordering::SeqCst) {
                     set_message(if removed { t("The export was stopped. The unfinished ZIP file was deleted.").into() } else { t("The ZIP file it was writing is incomplete and couldn't be deleted. Delete it yourself; it's not a usable export.").into() });
                 } else {
-                    let mut m = f("The export didn't finish: {error}", &[("error", &e)]);
+                    let mut m = f("The export didn't finish: {error}", &[("error", &crate::plain::cause(&e))]);
                     if !removed {
                         m.push_str("\n\n");
                         m.push_str(t("The ZIP file it was writing is incomplete and couldn't be deleted. Delete it yourself; it's not a usable export."));
@@ -148,7 +148,7 @@ pub fn read(path: std::path::PathBuf, repo: Arc<Repo>) {
             Ok((Err(ReadError::NotAMemoZip), _)) => set_message(t("There are no memos in that file. Pick a Memos export, or a ZIP file with Markdown or text files in it.").into()),
             Ok((Err(ReadError::Failed(e)), _)) => {
                 if !CANCEL.load(Ordering::SeqCst) {
-                    set_message(f("The import didn't finish: {error}", &[("error", &e)]));
+                    set_message(f("The import didn't finish: {error}", &[("error", &crate::plain::cause(&e))]));
                 }
             }
             Err(e) => set_message(f("The import didn't finish: {error}", &[("error", &e)])),

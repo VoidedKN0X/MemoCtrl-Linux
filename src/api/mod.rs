@@ -106,7 +106,7 @@ pub fn from_reqwest(e: reqwest::Error) -> ApiError {
     if e.is_decode() {
         return ApiError::api(t("Unexpected answer from the server. Is this a Memos server?"));
     }
-    ApiError::Network(text)
+    ApiError::Network(crate::plain::cause(&text))
 }
 
 fn is_tls_text(lower: &str) -> bool {

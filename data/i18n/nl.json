@@ -486,5 +486,14 @@
 "…the answer to life, the universe and everything 🌌": "…het antwoord op het leven, het universum en alles 🌌",
 "−180 to 180": "−180 tot 180",
 "−90 to 90": "−90 tot 90",
-"Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Gewone HTTP is alleen toegestaan voor adressen op je eigen netwerk of VPN. Gebruik https:// voor deze server."
+"Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Gewone HTTP is alleen toegestaan voor adressen op je eigen netwerk of VPN. Gebruik https:// voor deze server.",
+"No network connection": "Geen netwerkverbinding",
+"The server refused the connection": "De server weigerde de verbinding",
+"The server didn't answer": "De server antwoordde niet",
+"The connection was interrupted": "De verbinding werd onderbroken",
+"The server's name wasn't found": "De naam van de server werd niet gevonden",
+"The file or folder doesn't exist": "Het bestand of de map bestaat niet",
+"No permission to read or write there": "Geen toestemming om daar te lezen of te schrijven",
+"There's no space left": "Er is geen ruimte meer vrij",
+"The port is already in use": "De poort is al in gebruik"
 }
