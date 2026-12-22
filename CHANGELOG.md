@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.9 (2026-12-22)
+
+Security: the library that reads and writes ZIP exports was updated (three fixes); exports made by earlier versions still import. Battery: the memo list no longer refreshes every minute while MemoCtrl is in the background. Tapping the tab you are on scrolls back to the top. Messages sit above the tab bar and the New memo button and show their whole text. A crash on Places is fixed.
+
 ## v1.0.8 (2026-12-16)
 
 The memos kept on the phone are now encrypted, so other programs can't read them. The app lock is harder to get around: the PIN is also tied to a secret in the phone's keyring, the lock stays on when its settings file is removed and the app locks when the phone's screen locks. PINs of 10 to 12 digits fit on the lock screen. A new server over plain HTTP is only accepted on a home or private address.

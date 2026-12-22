@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.9" date="2026-12-22">
+      <description>
+        <p>Security: the library that reads and writes ZIP exports was updated (three fixes); exports made by earlier versions still import. Battery: the memo list no longer refreshes every minute while MemoCtrl is in the background. Tapping the tab you are on scrolls back to the top. Messages sit above the tab bar and the New memo button and show their whole text. A crash on Places is fixed.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.9</url>
+    </release>
     <release version="1.0.8" date="2026-12-16">
       <description>
         <p>The memos kept on the phone are now encrypted, so other programs can't read them. The app lock is harder to get around: the PIN is also tied to a secret in the phone's keyring, the lock stays on when its settings file is removed and the app locks when the phone's screen locks. PINs of 10 to 12 digits fit on the lock screen. A new server over plain HTTP is only accepted on a home or private address.</p>
