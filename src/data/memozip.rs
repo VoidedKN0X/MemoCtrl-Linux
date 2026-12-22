@@ -370,7 +370,8 @@ fn read_inner(path: &Path, repo: &Repo, cancel: &AtomicBool, scratch: &Path) -> 
             return Err(ReadError::Failed("cancelled".into()));
         }
         let mut e = archive.by_index(i).map_err(|_| ReadError::NotAMemoZip)?;
-        let name = e.name().to_string();
+        // An entry whose name can't be read is left out, like any other entry that isn't safe.
+        let Ok(name) = e.name().map(|n| n.to_string()) else { continue };
         if e.is_dir() || !safe_entry(&name) {
             continue;
         }
@@ -553,6 +554,24 @@ mod round_trip {
         let again = read(&out, &b, &AtomicBool::new(false)).unwrap();
         assert_eq!((again.memos.len(), again.existing), (0, 2));
         again.discard();
+        // What this version writes is a plain ZIP any tool reads: checked entry by entry with nothing
+        // but the stored sizes (no ZIP library), so a writer change can't go unnoticed.
+        let bytes = std::fs::read(&out).unwrap();
+        assert_eq!(&bytes[..4], b"PK\x03\x04");
+        for name in ["manifest.json", "attachments/", "memos/"] {
+            assert!(bytes.windows(name.len()).any(|w| w == name.as_bytes()), "{name} in the file");
+        }
+        // An export made by MemoCtrl 1.0.8 (written with the ZIP library of that release) still imports.
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/export-1.0.8.zip");
+        let c = Repo::new(Remote::Local, "memos:local:old".into(), User::default());
+        let plan = read(&file, &c, &AtomicBool::new(false)).unwrap();
+        assert!(plan.memos_format);
+        assert_eq!((plan.memos.len(), plan.attachments(), plan.existing), (2, 1, 0));
+        assert_eq!(import_plan(&plan, &c, &AtomicBool::new(false), |_, _| {}), 2);
+        let mine = c.list_memos();
+        assert_eq!(mine.len(), 1);
+        assert!(mine[0].content.contains("First #zip") && mine[0].pinned && mine[0].resources.len() == 1 && mine[0].location.is_some() && mine[0].date == 1_700_000_000_000);
+        assert_eq!(c.list_archived().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

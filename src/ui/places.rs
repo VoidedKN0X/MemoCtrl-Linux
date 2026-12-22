@@ -310,7 +310,9 @@ pub fn page(win: &Window) -> adw::NavigationPage {
                 map.fitted.set(false);
             }
             stack.set_visible_child_name(if pts.is_empty() { "empty" } else { "map" });
-            if let Some(sel) = map.selected.borrow().clone() {
+            // Out of the cell first: the block below writes to it (that crashed when the pin was gone).
+            let sel = map.selected.borrow().clone();
+            if let Some(sel) = sel {
                 if !pts.iter().any(|p| p.0 == sel) {
                     map.selected.replace(None);
                 }

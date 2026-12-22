@@ -163,3 +163,6 @@ headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .pin-dots.pin-dots-long { font-size: 14pt; letter-spacing: 4px; }
 .pin-key { min-width: 72px; min-height: 56px; font-size: 16.5pt; border-radius: 999px; }
 .voice-time { font-size: 22.5pt; font-weight: 500; font-feature-settings: "tnum"; }
+/* Messages above the floating tab bar. */
+toastoverlay.above-bar > toast { margin-bottom: 76px; }
+toastoverlay.above-fab > toast { margin-bottom: 144px; }

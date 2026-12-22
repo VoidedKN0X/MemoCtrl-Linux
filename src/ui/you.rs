@@ -32,6 +32,7 @@ pub fn sub_page(title: &str, child: &impl IsA<gtk::Widget>) -> adw::NavigationPa
 /// For checking screens on a device (MEMOCTRL_PAGE).
 pub fn open_named(w: &Window, name: &str) {
     match name {
+        "toast" => w.toast("A message that is long enough to wrap over two lines"),
         "settings" => w.push(&crate::ui::settings::page(w)),
         "accounts" => w.push(&accounts_page(w)),
         "archive" => w.push(&archive_page(w)),

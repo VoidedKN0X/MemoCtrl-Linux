@@ -499,6 +499,8 @@ impl MemoList {
 pub fn fab(win: &Window, scroller: &gtk::ScrolledWindow, text: Option<String>, above_tabs: bool) -> gtk::Button {
     let content = adw::ButtonContent::builder().icon_name("list-add-symbolic").label(t("New memo")).build();
     let b = gtk::Button::builder().child(&content).css_classes(["fab"]).halign(gtk::Align::End).valign(gtk::Align::End).tooltip_text(t("New memo")).build();
+    b.connect_map(|_| crate::ui::window::fab_shown(true));
+    b.connect_unmap(|_| crate::ui::window::fab_shown(false));
     if !above_tabs {
         b.add_css_class("no-tabs");
     }
@@ -564,13 +566,48 @@ pub fn timeline(win: &Window, tag: Option<String>, above_tabs: bool) -> gtk::Wid
         // Relative times move on.
         let r = reload.clone();
         let weak = overlay.downgrade();
-        glib::timeout_add_seconds_local(60, move || {
-            if weak.upgrade().is_none() {
-                return glib::ControlFlow::Break;
-            }
-            r();
-            glib::ControlFlow::Continue
-        });
+        // Only while the list is on screen: hidden (another tab or page) or behind another app, the
+        // minute is only noted, and the list is brought up to date when it shows again.
+        let stale = Rc::new(Cell::new(false));
+        let hidden = |w: &gtk::Widget| {
+            use gtk::gdk::prelude::ToplevelExt;
+            !w.is_mapped() || w.native().and_then(|n| n.surface()).and_then(|s| s.downcast::<gtk::gdk::Toplevel>().ok()).is_some_and(|t| t.state().contains(gtk::gdk::ToplevelState::SUSPENDED))
+        };
+        {
+            let (r, stale) = (r.clone(), stale.clone());
+            glib::timeout_add_seconds_local(60, move || {
+                let Some(w) = weak.upgrade() else { return glib::ControlFlow::Break };
+                if hidden(w.upcast_ref()) {
+                    stale.set(true);
+                } else {
+                    r();
+                }
+                glib::ControlFlow::Continue
+            });
+        }
+        {
+            // Back on screen: now, when a minute went by meanwhile.
+            let (r2, stale2) = (r.clone(), stale.clone());
+            overlay.connect_map(move |w| {
+                if stale2.replace(false) {
+                    r2();
+                }
+                use gtk::gdk::prelude::ToplevelExt;
+                let Some(top) = w.native().and_then(|n| n.surface()).and_then(|s| s.downcast::<gtk::gdk::Toplevel>().ok()) else { return };
+                // Watched once per window surface.
+                if unsafe { top.data::<bool>("memoctrl-minute").is_some() } {
+                    return;
+                }
+                unsafe { top.set_data("memoctrl-minute", true) };
+                let (r3, stale3, weak3) = (r2.clone(), stale2.clone(), w.downgrade());
+                top.connect_state_notify(move |t| {
+                    let shown = !t.state().contains(gtk::gdk::ToplevelState::SUSPENDED) && weak3.upgrade().is_some_and(|w| w.is_mapped());
+                    if shown && stale3.replace(false) {
+                        r3();
+                    }
+                });
+            });
+        }
     }
     // Pull down at the top to sync.
     let drag = gtk::GestureDrag::new();
