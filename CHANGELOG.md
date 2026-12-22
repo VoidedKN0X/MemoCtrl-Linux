@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.11 (2026-12-22)
+
+with NtfyCtrl installed and switched on, background sync no longer keeps MemoCtrl in memory: NtfyCtrl starts it for each sync and it ends again. With the app lock on, MemoCtrl keeps its own timer.
+
 ## v1.0.10 (2026-12-22)
 
 Messages about a failed connection or a file that cannot be read or written no longer show the system's own text such as "Connection refused (os error 111)": they say what happened in plain words, in English, Dutch, French and German.
