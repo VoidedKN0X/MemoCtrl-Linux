@@ -17,6 +17,7 @@ macro_rules! hook {
 mod plain;
 mod api;
 mod nethost;
+mod ntfyctrl;
 mod bg;
 mod data;
 mod events;

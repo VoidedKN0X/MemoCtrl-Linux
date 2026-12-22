@@ -22,7 +22,10 @@ Everything MemoCtrl for Android does, on a Linux phone:
   memo)
 - **Background sync** every 15 or 30 minutes, every hour or every 6 hours (or off), optionally only on
   a network that isn't metered or while charging, plus a sync every time you open the app and an
-  optional "Background sync failed" notification
+  optional "Background sync failed" notification. With [NtfyCtrl](https://github.com/VoidedKN0X/NtfyCtrl-Linux)
+  installed and switched on, MemoCtrl doesn't stay running for this: NtfyCtrl's one small service wakes
+  it for each sync and it ends again (with the app lock on MemoCtrl keeps its own timer, as your login
+  is only open while it runs unlocked)
 - **Use without a server**: a local-only account that keeps memos, pictures and files only on the
   phone, with the editor, tags, heatmap, search and archive; **Move memos to a server** whenever you
   add one
@@ -205,7 +208,8 @@ keyring instead). **Android's share sheet** doesn't exist: Share opens the "Open
 with the memo's text as a file, and Share link copies the link. **The camera writing straight into
 the memo** (Android's capture intent): Linux camera apps save into Pictures themselves, so
 **Take a photo** opens the camera app and attaches the photos it saved when you come back. Background
-sync runs while MemoCtrl runs (it keeps running with the window closed and starts at login while
-background sync is on), not at a moment the system picks. **Colours from the wallpaper**: Phosh has no wallpaper colours (Material
+sync runs from NtfyCtrl's timer when NtfyCtrl is installed (it starts MemoCtrl for a moment), and
+otherwise while MemoCtrl runs (it then keeps running with the window closed and starts at login),
+not at a moment the system picks. **Colours from the wallpaper**: Phosh has no wallpaper colours (Material
 You), so "Colour from wallpaper" uses the accent colour picked in the phone's settings, and works
 out every other tone from it, as the Android app does from its own colour.

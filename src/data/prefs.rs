@@ -113,7 +113,6 @@ pub fn save(p: &Prefs) {
     if let Ok(j) = serde_json::to_vec_pretty(p) {
         write_atomic(&path(), &j);
     }
-    set_autostart(p.sync_interval > 0);
     crate::bg::settings_changed();
 }
 
@@ -124,7 +123,7 @@ pub fn update(f: impl FnOnce(&mut Prefs)) -> Prefs {
     p
 }
 
-/// Runs MemoCtrl at login with --background while background sync is on.
+/// Runs MemoCtrl at login with --background while it does its own background sync.
 pub fn set_autostart(on: bool) {
     if crate::test_mode() {
         return; // a test instance never starts at login

@@ -3,7 +3,9 @@
 //! window closed (started at login with --background while background sync is on):
 //!
 //! - background sync every 15 or 30 minutes, every hour or every 6 hours, optionally only on a network
-//!   that isn't metered or while charging, with an optional "Background sync failed" notification;
+//!   that isn't metered or while charging, with an optional "Background sync failed" notification.
+//!   With NtfyCtrl switched on, its timer wakes MemoCtrl for each sync and MemoCtrl doesn't stay
+//!   running (not with the app lock: the login is only open in a process you unlocked);
 //! - live updates: while the window is open and unlocked, it stays connected to the server's event
 //!   stream (Memos 0.27 and newer) and syncs as soon as something changes there.
 
@@ -16,20 +18,54 @@ use gtk::{gio, glib};
 
 use crate::data::{accounts, lock, prefs};
 use crate::i18n::t;
+use crate::ntfyctrl;
 use crate::rt;
 
 thread_local! {
     static APP: RefCell<Option<adw::Application>> = const { RefCell::new(None) };
     static HOLD: RefCell<Option<gio::ApplicationHoldGuard>> = const { RefCell::new(None) };
     static RUNNING: Cell<bool> = const { Cell::new(false) };
+    static HANDED: Cell<bool> = const { Cell::new(false) };
 }
 
 static LAST_BG_SYNC: AtomicI64 = AtomicI64::new(0);
 const NOTICE: &str = "sync-failed";
 
-/// Keeps the app running with the window closed while background sync is on.
+/// NtfyCtrl's timer starts each background sync.
+pub fn handed_over() -> bool {
+    ntfyctrl::in_use() && !lock::enabled()
+}
+
+/// Whether MemoCtrl starts at login and stays running for its own sync timer.
+fn resident(interval: u32, handed: bool) -> bool {
+    interval > 0 && !handed
+}
+
+/// Keeps the app running with the window closed while background sync is on, or hands the timer to
+/// NtfyCtrl.
 pub fn settings_changed() {
-    let want = prefs::load().sync_interval > 0;
+    let p = prefs::load();
+    let handed = handed_over();
+    HANDED.with(|h| h.set(handed));
+    let want = resident(p.sync_interval, handed);
+    if handed && p.sync_interval > 0 {
+        ntfyctrl::register(&ntfyctrl::Registration {
+            name: "MemoCtrl",
+            enabled: true,
+            topics: vec![],
+            check_every_min: p.sync_interval,
+            first_check_after_s: 60,
+            push_min_gap_s: 0,
+            extra_checks: vec![],
+            resident: false,
+            background_args: vec!["--background".into()],
+            categories: vec![],
+            settings_action: "app.show".into(),
+        });
+    } else {
+        ntfyctrl::unregister();
+    }
+    prefs::set_autostart(want);
     APP.with(|a| {
         let Some(app) = a.borrow().clone() else { return };
         HOLD.with(|h| {
@@ -44,8 +80,9 @@ pub fn settings_changed() {
     live_refresh();
 }
 
+/// Closing the window leaves MemoCtrl running.
 pub fn wanted() -> bool {
-    prefs::load().sync_interval > 0
+    resident(prefs::load().sync_interval, handed_over())
 }
 
 pub fn start(app: &adw::Application) {
@@ -53,18 +90,44 @@ pub fn start(app: &adw::Application) {
     settings_changed();
     LAST_BG_SYNC.store(crate::util::now_ms(), Ordering::SeqCst);
     glib::timeout_add_seconds_local(60, || {
+        // NtfyCtrl switched on or off, or the app lock, since the last look.
+        if handed_over() != HANDED.with(|h| h.get()) {
+            settings_changed();
+        }
         tick();
         glib::ControlFlow::Continue
+    });
+    ntfyctrl::install_action(app, |_, work| {
+        rt::spawn_local(async move {
+            // Just started for this: the account is still being opened (at most ten seconds).
+            for _ in 0..100 {
+                if accounts::ready() || (lock::enabled() && !lock::is_open()) {
+                    break;
+                }
+                glib::timeout_future(std::time::Duration::from_millis(100)).await;
+            }
+            sync(Some(work));
+        });
     });
 }
 
 fn tick() {
     let p = prefs::load();
-    if p.sync_interval == 0 || RUNNING.with(|r| r.get()) {
+    if p.sync_interval == 0 || HANDED.with(|h| h.get()) {
         return;
     }
     let due = LAST_BG_SYNC.load(Ordering::SeqCst) + p.sync_interval as i64 * 60_000;
     if crate::util::now_ms() < due - 15_000 {
+        return;
+    }
+    sync(None);
+}
+
+/// One background sync, if the settings, the network and the app lock allow it now. [work] keeps a
+/// process that NtfyCtrl started for this running until it's done.
+fn sync(work: Option<ntfyctrl::Work>) {
+    let p = prefs::load();
+    if p.sync_interval == 0 || RUNNING.with(|r| r.get()) {
         return;
     }
     // Locked: the login stays encrypted until you unlock, so there's nothing to sign in with.
@@ -83,6 +146,7 @@ fn tick() {
     rt::spawn_local(async move {
         if p.sync_charging && on_battery().await {
             RUNNING.with(|r| r.set(false));
+            drop(work);
             return;
         }
         LAST_BG_SYNC.store(crate::util::now_ms(), Ordering::SeqCst);
@@ -99,6 +163,7 @@ fn tick() {
             notify_failure();
         }
         RUNNING.with(|r| r.set(false));
+        drop(work);
     });
 }
 
@@ -115,12 +180,12 @@ async fn on_battery() -> bool {
 fn notify_failure() {
     APP.with(|a| {
         if let Some(app) = a.borrow().as_ref() {
-            let n = gio::Notification::new(t("Background sync failed"));
+            let mut n = ntfyctrl::Note::new(t("Background sync failed"));
             n.set_body(Some(t("Open MemoCtrl to see why and sync again.")));
             n.set_icon(&gio::ThemedIcon::new("com.vknxworks.MemoCtrl"));
             n.set_priority(gio::NotificationPriority::Low);
             n.set_default_action("app.show");
-            app.send_notification(Some(NOTICE), &n);
+            ntfyctrl::send(app, Some(NOTICE), &n);
         }
     });
 }
@@ -128,7 +193,7 @@ fn notify_failure() {
 pub fn withdraw(key: &str) {
     APP.with(|a| {
         if let Some(app) = a.borrow().as_ref() {
-            app.withdraw_notification(key);
+            ntfyctrl::withdraw(app, key);
         }
     });
 }
@@ -206,4 +271,14 @@ pub fn live_refresh() {
         syncer.abort();
     });
     *g = Some((k, h));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn stays_running_only_for_its_own_timer() {
+        assert!(super::resident(15, false));
+        assert!(!super::resident(15, true));
+        assert!(!super::resident(0, false));
+    }
 }
