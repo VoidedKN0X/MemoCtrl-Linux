@@ -1,6 +1,6 @@
 [package]
 name = "memoctrl"
-version = "1.0.9"
+version = "1.0.10"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "MemoCtrl for Linux phones: notes on your self-hosted Memos server (GTK4/libadwaita)"

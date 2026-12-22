@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.10 (2026-12-22)
+
+Messages about a failed connection or a file that cannot be read or written no longer show the system's own text such as "Connection refused (os error 111)": they say what happened in plain words, in English, Dutch, French and German.
+
 ## v1.0.9 (2026-12-22)
 
 Security: the library that reads and writes ZIP exports was updated (three fixes); exports made by earlier versions still import. Battery: the memo list no longer refreshes every minute while MemoCtrl is in the background. Tapping the tab you are on scrolls back to the top. Messages sit above the tab bar and the New memo button and show their whole text. A crash on Places is fixed.
