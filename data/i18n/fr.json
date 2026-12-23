@@ -244,7 +244,7 @@
 "Only from the menu": "Seulement depuis le menu",
 "Only if your server's proxy asks for one": "Seulement si le proxy de votre serveur en demande un",
 "Only on Wi-Fi": "Uniquement en Wi-Fi",
-"Only strong biometrics such as your fingerprint, checked by the phone's secure hardware. The PIN is still needed after a restart and every 72 hours.": "Uniquement la biométrie forte comme votre empreinte, vérifiée par le matériel sécurisé du téléphone. Le code PIN reste demandé après un redémarrage et toutes les 72 heures.",
+"Your fingerprint, checked by the phone itself. The PIN is still needed after a restart and every 72 hours.": "Votre empreinte, vérifiée par le téléphone lui-même. Le code PIN reste nécessaire après un redémarrage et toutes les 72 heures.",
 "Only the author of this memo or an administrator can tick its tasks.": "Seul l'auteur de ce mémo ou un administrateur peut cocher ses tâches.",
 "Only when the app restarts": "Seulement au redémarrage de l'appli",
 "Only while charging": "Uniquement en charge",
