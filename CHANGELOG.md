@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.13 (2026-12-23)
+
+The app lock's settings now say correctly that your phone checks the fingerprint.
+
 ## v1.0.12 (2026-12-23)
 
 "Forgot PIN?" now asks twice, deletes the sign-ins, memos, pictures and drafts on this phone first and takes the lock off last. If the app is stopped halfway, the reset is finished at the next start, before anything is shown. Memos that are only on this phone are deleted too, and the app says so first.
