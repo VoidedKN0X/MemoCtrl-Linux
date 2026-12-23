@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.14 (2026-12-23)
+
+Works with Memos 0.25, 0.26 and the newest 26.10 and 26.11 servers too; comments no longer show up as separate notes; signing out tells you when the server still accepts the old sign-in.
+
 ## v1.0.13 (2026-12-23)
 
 The app lock's settings now say correctly that your phone checks the fingerprint.
