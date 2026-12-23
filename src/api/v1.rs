@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Memos 0.27 and newer (MemosV1.kt): api/v1 with resource names ("memos/abc"), and the same API on
-//! "api/…" from Memos 26.10 on.
+//! Memos 0.25 and newer (MemosV1.kt): api/v1 with resource names ("memos/abc"), and the same API on
+//! "api/…" from Memos 26.10 on. Up to 0.26 a filter names the writer by number, and 0.25 signs in with a
+//! session cookie.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -125,6 +126,8 @@ struct V1Relation {
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct V1ListMemos {
+    /// Memos 26.10 and 26.11.0 call a memo's comments "comments".
+    #[serde(alias = "comments")]
     memos: Vec<V1Memo>,
     next_page_token: Option<String>,
 }
@@ -152,7 +155,7 @@ struct V1View {
     filter: Option<String>,
 }
 
-/// Memos 0.31 calls them "memoViews", 0.27 to 0.30 "shortcuts".
+/// Memos 0.31 calls them "memoViews", older ones "shortcuts".
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct V1ListViews {
@@ -181,12 +184,36 @@ pub struct MemosV1 {
     reactions: Mutex<Option<Vec<String>>>,
     views_segment: Mutex<Option<&'static str>>,
     has_link_previews: Mutex<bool>,
+    /// Memos up to 0.26: a filter names the writer "creator_id == 1".
+    numbered_creator: std::sync::atomic::AtomicBool,
 }
+
+/// Memos 0.25 puts the access token itself in its name. The name is kept in the accounts file, so there
+/// this stands for the token, which stays in the keyring.
+const OWN_TOKEN: &str = "{token}";
 
 fn id_of(name: &str) -> &str {
     let n = name.split('|').next().unwrap_or(name);
     n.rsplit('/').next().unwrap_or(n)
 }
+/// From Memos 26.11.2 on the lists hold comments too; they belong under their memo.
+fn is_comment(m: &V1Memo) -> bool {
+    m.parent.as_deref().is_some_and(|p| !p.is_empty())
+}
+
+/// The filter for one person's memos: by name, or by number up to Memos 0.26.
+fn own_filter(user_name: &str, numbered: bool) -> String {
+    match id_of(user_name).parse::<i64>() {
+        Ok(n) if numbered => format!("creator_id == {n}"),
+        _ => format!("creator == \"{user_name}\""),
+    }
+}
+
+/// The session cookie ("user_session=…") from a sign-in answer's cookie header.
+fn session_cookie(header: &str) -> Option<String> {
+    header.split([';', ',']).map(str::trim).find(|c| c.strip_prefix("user_session=").is_some_and(|v| !v.is_empty())).map(Into::into)
+}
+
 fn name_of(identifier: &str) -> &str {
     identifier.split('|').next().unwrap_or(identifier)
 }
@@ -214,6 +241,7 @@ impl MemosV1 {
             reactions: Mutex::new(None),
             views_segment: Mutex::new(views),
             has_link_previews: Mutex::new(true),
+            numbered_creator: version_hint.as_deref().is_some_and(|v| crate::data::accounts::parse_version(v).is_some_and(|v| v < [0, 27, 0])).into(),
         }
     }
 
@@ -251,7 +279,12 @@ impl MemosV1 {
     }
 
     async fn probe_profile(&self, root: &str) -> Result<V1Profile> {
-        let p: V1Profile = fetch_json(http().get(self.url(&format!("{root}/instance/profile"))).header("Accept", "application/json")).await?;
+        let ask = |place: &str| fetch_json::<V1Profile>(http().get(self.url(&format!("{root}/{place}/profile"))).header("Accept", "application/json"));
+        let p = match ask("instance").await {
+            // Memos 0.22 to 0.25.2 (up to 0.24 it is only read to name the version that is too old).
+            Err(e) if e.status() == 404 && root == VERSIONED_ROOT => ask("workspace").await.map_err(|_| e)?,
+            r => r?,
+        };
         if p.version.trim().is_empty() {
             return Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?")));
         }
@@ -380,7 +413,14 @@ impl MemosV1 {
     }
 
     pub async fn profile(&self) -> Result<V1Profile> {
-        let p: V1Profile = self.routed(true, || fetch_json(self.get(self.api("instance/profile")))).await?;
+        let p: V1Profile = self
+            .routed(true, || async {
+                match fetch_json(self.get(self.api("instance/profile"))).await {
+                    Err(e) if e.status() == 404 && self.root() == VERSIONED_ROOT => fetch_json(self.get(self.api("workspace/profile"))).await.map_err(|_| e),
+                    r => r,
+                }
+            })
+            .await?;
         if !p.version.trim().is_empty() {
             set_route_if_absent(&self.host, false);
         }
@@ -392,7 +432,11 @@ impl MemosV1 {
     }
 
     pub async fn me(&self) -> Result<V1User> {
-        let r: V1CurrentUser = self.routed(false, || fetch_json(self.get(self.api("auth/me")))).await?;
+        let r: V1CurrentUser = match self.routed(false, || fetch_json(self.get(self.api("auth/me")))).await {
+            // Memos 0.25.
+            Err(e) if e.status() == 404 => self.routed(false, || fetch_json(self.get(self.api("auth/sessions/current")))).await?,
+            r => r?,
+        };
         r.user.ok_or(ApiError::Api { message: t("Not signed in").into(), status: 401, generic: false })
     }
 
@@ -444,13 +488,34 @@ impl MemosV1 {
         .await
     }
 
+    /// The signed-in user's own memos that match [filter].
+    async fn own_page(&self, page_size: usize, token: Option<&str>, state: &str, filter: &str) -> Result<V1ListMemos> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let ask = |numbered: bool| {
+            let own = own_filter(&self.user_name, numbered);
+            let f = if filter.trim().is_empty() { own } else { format!("{own} && ({filter})") };
+            async move { self.page(page_size, token, Some(state), Some(&f)).await }
+        };
+        let numbered = self.numbered_creator.load(Relaxed);
+        match ask(numbered).await {
+            // The server was updated since its version was last read: it names the writer the other way.
+            Err(e) if e.status() == 400 => match ask(!numbered).await {
+                Ok(p) => {
+                    self.numbered_creator.store(!numbered, Relaxed);
+                    Ok(p)
+                }
+                Err(_) => Err(e),
+            },
+            r => r,
+        }
+    }
+
     pub async fn list_all(&self, archived: bool) -> Result<Vec<RemoteMemo>> {
         let mut out = vec![];
         let mut token: Option<String> = None;
-        let filter = format!("creator == \"{}\"", self.user_name);
         loop {
-            let p = self.page(PAGE_SIZE, token.as_deref(), Some(if archived { "ARCHIVED" } else { "NORMAL" }), Some(&filter)).await?;
-            out.extend(p.memos.into_iter().map(|m| self.convert(m)));
+            let p = self.own_page(PAGE_SIZE, token.as_deref(), if archived { "ARCHIVED" } else { "NORMAL" }, "").await?;
+            out.extend(p.memos.into_iter().filter(|m| !is_comment(m)).map(|m| self.convert(m)));
             token = non_empty(p.next_page_token);
             if token.is_none() {
                 break;
@@ -489,7 +554,7 @@ impl MemosV1 {
     pub async fn list_explore(&self, page_size: usize, token: Option<String>) -> Result<(Vec<RemoteMemo>, Option<String>)> {
         let p = self.page(page_size, token.as_deref(), None, Some("visibility in [\"PUBLIC\", \"PROTECTED\"]")).await?;
         let next = non_empty(p.next_page_token);
-        Ok((self.with_creators(p.memos).await, next))
+        Ok((self.with_creators(p.memos.into_iter().filter(|m| !is_comment(m)).collect()).await, next))
     }
 
     pub async fn create_memo(&self, content: &str, visibility: Visibility, resources: &[String], created_at: Option<i64>, location: Option<Location>) -> Result<RemoteMemo> {
@@ -505,7 +570,23 @@ impl MemosV1 {
             body["location"] = serde_json::to_value(l).unwrap_or_default();
         }
         let m: V1Memo = self.routed(false, || fetch_json(self.req(reqwest::Method::POST, self.api("memos")).json(&body))).await?;
-        Ok(self.convert(m))
+        let made = self.convert(m);
+        // Memos 0.25 gives a new memo the time it arrives; its own time is set afterwards.
+        if let Some(c) = created_at.filter(|c| (made.date - c).abs() >= 1000) {
+            let body = json!({"createTime": to_rfc3339(c)});
+            let set: Result<V1Memo> = self
+                .routed(false, || {
+                    let mut u = self.api(&format!("memos/{}", id_of(&made.remote_id)));
+                    u.query_pairs_mut().append_pair("updateMask", "create_time");
+                    fetch_json(self.req(reqwest::Method::PATCH, u).json(&body))
+                })
+                .await;
+            // The memo is on the server either way.
+            if let Ok(m) = set {
+                return Ok(self.convert(m));
+            }
+        }
+        Ok(made)
     }
 
     pub async fn update_memo(&self, remote_id: &str, change: MemoChange) -> Result<RemoteMemo> {
@@ -595,9 +676,20 @@ impl MemosV1 {
             access_token: Option<String>,
         }
         let body = json!({"passwordCredentials": {"username": username, "password": password}});
-        let s: SignIn = self.routed(false, || fetch_json(http().post(self.api("auth/signin")).header("Accept", "application/json").json(&body))).await?;
+        let s: SignIn = match self.routed(false, || fetch_json(http().post(self.api("auth/signin")).header("Accept", "application/json").json(&body))).await {
+            Err(e) if e.status() == 404 => return self.create_token_with_session(&body, description).await,
+            r => r?,
+        };
         let session = s.access_token.filter(|x| !x.trim().is_empty()).ok_or_else(|| ApiError::api(t("The server didn't sign you in.")))?;
         let user = s.user.ok_or_else(|| ApiError::api(t("The server didn't sign you in.")))?;
+        let created = self.new_token(&session, &user.name, description).await;
+        // The short sign-in session isn't needed anymore: the app uses its own token from now on.
+        let _ = self.routed(false, || fetch_text(http().post(self.api("auth/signout")).bearer_auth(&session).json(&json!({})))).await;
+        created
+    }
+
+    /// A new access token for [user_name], made with the sign-in session.
+    async fn new_token(&self, session: &str, user_name: &str, description: &str) -> Result<IssuedToken> {
         #[derive(Deserialize, Default)]
         #[serde(default, rename_all = "camelCase")]
         struct Info {
@@ -610,21 +702,47 @@ impl MemosV1 {
             token: Option<String>,
         }
         let body = json!({"description": description, "expiresInDays": 0});
-        let created: Result<Created> = self
+        let c: Created = self
             .routed(false, || {
-                let u = self.url(&format!("{}/{}/personalAccessTokens", self.root(), user.name));
-                fetch_json(http().post(u).bearer_auth(&session).header("Accept", "application/json").json(&body))
+                let u = self.url(&format!("{}/{}/personalAccessTokens", self.root(), user_name));
+                fetch_json(http().post(u).bearer_auth(session).header("Accept", "application/json").json(&body))
             })
-            .await;
-        // The short sign-in session isn't needed anymore: the app uses its own token from now on.
-        let _ = self.routed(false, || fetch_text(http().post(self.api("auth/signout")).bearer_auth(&session).json(&json!({})))).await;
-        let c = created?;
+            .await?;
         let token = c.token.filter(|x| !x.trim().is_empty()).ok_or_else(|| ApiError::api(t("The server didn't make an access token.")))?;
         Ok(IssuedToken { token, id: c.personal_access_token.and_then(|i| i.name) })
     }
 
+    /// Memos 0.25: signing in gives a cookie, and the tokens have another address.
+    async fn create_token_with_session(&self, body: &serde_json::Value, description: &str) -> Result<IssuedToken> {
+        let failed = || ApiError::api(t("The server didn't sign you in."));
+        let (text, headers) = fetch_with_headers(http().post(self.api("auth/sessions")).header("Accept", "application/json").json(body)).await?;
+        let user = serde_json::from_str::<V1CurrentUser>(&text).ok().and_then(|u| u.user).ok_or_else(failed)?;
+        let cookie = ["set-cookie", "grpc-metadata-set-cookie"].iter().flat_map(|h| headers.get_all(*h)).filter_map(|v| v.to_str().ok()).find_map(session_cookie).ok_or_else(failed)?;
+        #[derive(Deserialize, Default)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Created {
+            access_token: String,
+        }
+        let path = format!("users/{}/accessTokens", id_of(&user.name));
+        let created: Result<Created> = fetch_json(http().post(self.api(&path)).header("Cookie", &cookie).header("Accept", "application/json").json(&json!({"description": description}))).await;
+        // The sign-in session isn't needed anymore: the app uses its own token from now on.
+        let _ = fetch_text(http().delete(self.api("auth/sessions/current")).header("Cookie", &cookie)).await;
+        let token = created?.access_token;
+        if token.trim().is_empty() {
+            return Err(ApiError::api(t("The server didn't make an access token.")));
+        }
+        Ok(IssuedToken { token, id: Some(format!("{path}/{OWN_TOKEN}")) })
+    }
+
     pub async fn revoke_token(&self, token_id: &str) -> Result<()> {
+        let token_id = &token_id.replace(OWN_TOKEN, self.token.as_deref().unwrap_or_default());
         self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.url(&format!("{}/{}", self.root(), token_id))))).await?;
+        // Memos 0.26 to 0.29 note after every request when its token was last used, and that brings back a
+        // token that has just revoked itself, though the server said it was gone. So look.
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        if self.me().await.is_ok() {
+            return Err(ApiError::api(t("Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.")));
+        }
         Ok(())
     }
 
@@ -687,16 +805,26 @@ impl MemosV1 {
         let mut token: Option<String> = None;
         loop {
             let p: V1ListMemos = self
-                .routed(false, || {
-                    let mut u = self.api(&format!("memos/{}/comments", id_of(id)));
-                    {
-                        let mut q = u.query_pairs_mut();
-                        q.append_pair("pageSize", "100");
-                        if let Some(tk) = &token {
-                            q.append_pair("pageToken", tk);
+                .routed(false, || async {
+                    let ask = |path: String, filter: Option<String>| {
+                        let mut u = self.api(&path);
+                        {
+                            let mut q = u.query_pairs_mut();
+                            q.append_pair("pageSize", "100");
+                            if let Some(tk) = &token {
+                                q.append_pair("pageToken", tk);
+                            }
+                            if let Some(f) = &filter {
+                                q.append_pair("filter", f);
+                            }
                         }
+                        fetch_json(self.get(u))
+                    };
+                    match ask(format!("memos/{}/comments", id_of(id)), None).await {
+                        // From Memos 26.11.2 on comments are memos with a parent.
+                        Err(e) if e.status() == 404 => ask("memos".into(), Some(format!("parent == \"memos/{}\"", id_of(id)))).await.map_err(|_| e),
+                        r => r,
                     }
-                    fetch_json(self.get(u))
                 })
                 .await?;
             out.extend(p.memos);
@@ -712,7 +840,21 @@ impl MemosV1 {
 
     pub async fn create_comment(&self, id: &str, content: &str, visibility: Visibility) -> Result<RemoteMemo> {
         let body = json!({"content": content, "visibility": visibility.api()});
-        let m: V1Memo = self.routed(false, || fetch_json(self.req(reqwest::Method::POST, self.api(&format!("memos/{}/comments", id_of(id)))).json(&body))).await?;
+        let post = |path: String, body: serde_json::Value| async move { self.routed(false, || fetch_json::<V1Memo>(self.req(reqwest::Method::POST, self.api(&path)).json(&body))).await };
+        let m = match post(format!("memos/{}/comments", id_of(id)), body.clone()).await {
+            Err(e) if e.status() == 404 => {
+                let mut body = body;
+                body["parent"] = json!(format!("memos/{}", id_of(id)));
+                let m = post("memos".into(), body).await?;
+                if !is_comment(&m) {
+                    // An older server that doesn't know "parent": the memo that was commented on is gone.
+                    let _ = self.delete_memo(&m.name).await;
+                    return Err(e);
+                }
+                m
+            }
+            r => r?,
+        };
         Ok(self.with_creators(vec![m]).await.remove(0))
     }
 
@@ -749,8 +891,12 @@ impl MemosV1 {
     }
 
     pub async fn delete_reaction(&self, name: &str) -> Result<()> {
-        // "memos/abc/reactions/12": only a name of that shape is ever put in the address.
+        // "memos/abc/reactions/12" ("reactions/12" on Memos 0.25): only a name of that shape is ever put in the address.
         let p: Vec<&str> = name.split('/').collect();
+        if let ["reactions", n] = p[..] && n.parse::<u64>().is_ok() {
+            self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.api(&format!("reactions/{n}"))))).await?;
+            return Ok(());
+        }
         if p.len() != 4 || p[0] != "memos" || p[2] != "reactions" || p.iter().any(|x| x.trim().is_empty()) {
             return Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?")));
         }
@@ -795,7 +941,7 @@ impl MemosV1 {
         format!("users/{}", id_of(&self.user_name))
     }
 
-    /// "views" on Memos 0.31 and newer, "shortcuts" on 0.27 to 0.30; tried in that order when unknown.
+    /// "views" on Memos 0.31 and newer, "shortcuts" before; tried in that order when unknown.
     async fn with_views<T, F, Fut>(&self, call: F) -> Result<T>
     where
         F: Fn(&'static str) -> Fut,
@@ -872,11 +1018,9 @@ impl MemosV1 {
     }
 
     pub async fn list_memos_by_filter(&self, filter: &str, page_size: usize, token: Option<String>) -> Result<(Vec<RemoteMemo>, Option<String>)> {
-        let own = format!("creator == \"{}\"", self.user_name);
-        let f = if filter.trim().is_empty() { own } else { format!("{own} && ({filter})") };
-        let p = self.page(page_size, token.as_deref(), Some("NORMAL"), Some(&f)).await?;
+        let p = self.own_page(page_size, token.as_deref(), "NORMAL", filter).await?;
         let next = non_empty(p.next_page_token);
-        Ok((p.memos.into_iter().map(|m| self.convert(m)).collect(), next))
+        Ok((p.memos.into_iter().filter(|m| !is_comment(m)).map(|m| self.convert(m)).collect(), next))
     }
 
     /// None when the server has nothing to show; Err when it couldn't be asked (offline).
@@ -928,7 +1072,7 @@ impl MemosV1 {
         }
         let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
         if !ct.starts_with("text/event-stream") {
-            return Err(ApiError::api(t("This needs Memos 0.27 or newer on your server.")));
+            return Err(ApiError::api(t("This needs Memos 0.25 or newer on your server.")));
         }
         on_connected();
         let mut stream = resp.bytes_stream();
@@ -997,4 +1141,28 @@ fn async_stream(path: std::path::PathBuf, prefix: String, suffix: String) -> imp
             St::End | St::Done => None,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_servers_name_the_writer_by_number() {
+        assert_eq!(own_filter("users/7", false), "creator == \"users/7\"");
+        assert_eq!(own_filter("users/7", true), "creator_id == 7");
+        // A name that isn't a number can't be asked for by number.
+        assert_eq!(own_filter("users/alice", true), "creator == \"users/alice\"");
+        for (v, old) in [(Some("0.25.3"), true), (Some("v0.26.2"), true), (Some("0.27.0"), false), (Some("26.11.3"), false), (None, false)] {
+            let c = MemosV1::new("http://127.0.0.1", None, "users/1", v.map(Into::into));
+            assert_eq!(c.numbered_creator.load(std::sync::atomic::Ordering::Relaxed), old, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn the_session_cookie_is_found() {
+        assert_eq!(session_cookie("user_session=1-ab; Path=/; HttpOnly").as_deref(), Some("user_session=1-ab"));
+        assert_eq!(session_cookie("other=1; Path=/, user_session=2-c; HttpOnly").as_deref(), Some("user_session=2-c"));
+        assert_eq!(session_cookie("user_session=; Path=/"), None);
+    }
 }

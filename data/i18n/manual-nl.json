@@ -39,5 +39,7 @@
 "Delete and reset": "Wissen en resetten",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Niet alles kon gewist worden, dus blijft de app-vergrendeling aan. Probeer opnieuw.",
 "Something went wrong": "Er ging iets mis",
-"The client certificate is forgotten too.": "Het clientcertificaat wordt ook vergeten."
+"The client certificate is forgotten too.": "Het clientcertificaat wordt ook vergeten.",
+"Signed out on this phone": "Afgemeld op deze telefoon",
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Je server heeft het toegangstoken van MemoCtrl bewaard. Verwijder het op de website van je server, in de instellingen van je account, om het te beëindigen."
 }

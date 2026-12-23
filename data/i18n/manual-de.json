@@ -29,5 +29,7 @@
 "Delete and reset": "Zurücksetzen",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Es konnte nicht alles gelöscht werden, daher bleibt die App-Sperre an. Versuche es noch einmal.",
 "Something went wrong": "Etwas ist schiefgelaufen",
-"The client certificate is forgotten too.": "Das Client-Zertifikat wird ebenfalls vergessen."
+"The client certificate is forgotten too.": "Das Client-Zertifikat wird ebenfalls vergessen.",
+"Signed out on this phone": "Auf diesem Telefon abgemeldet",
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Dein Server hat das Zugriffstoken von MemoCtrl behalten. Um es zu beenden, lösche es auf der Website deines Servers in den Einstellungen deines Kontos."
 }

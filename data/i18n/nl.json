@@ -180,7 +180,7 @@
 "MemoCtrl {version} · VKNXWorks": "MemoCtrl {version} · VKNXWorks",
 "Memos": "Memo's",
 "Memos 0.21 API": "Memos 0.21-API",
-"Memos 0.21 and Memos 0.27 to 0.31": "Memos 0.21 en Memos 0.27 tot 0.31",
+"Memos 0.21 and Memos 0.25 to 26.11": "Memos 0.21 en Memos 0.25 tot 26.11",
 "Memos are kept on this phone and work offline. Changes sync to your server.": "Memo's staan op deze telefoon en werken offline. Wijzigingen worden met je server gesynchroniseerd.",
 "Memos as a file": "Memo's als bestand",
 "Memos kept on this phone for this account are removed, including changes that haven't synced. They stay on your server.": "De memo's die voor dit account op deze telefoon staan, worden verwijderd, ook wijzigingen die nog niet gesynchroniseerd zijn. Ze blijven op je server staan.",
@@ -371,7 +371,7 @@
 "The PINs didn't match. Start again.": "De pincodes kwamen niet overeen. Begin opnieuw.",
 "The ZIP file it was writing is incomplete and couldn't be deleted. Delete it yourself; it's not a usable export.": "Het ZIP-bestand dat geschreven werd, is onvolledig en kon niet verwijderd worden. Verwijder het zelf; het is geen bruikbare export.",
 "The ZIP file uses Memos' own export format, so the Memos website (0.31 and newer) can import it too. It isn't encrypted: anyone who has the file can read your memos.": "Het zipbestand gebruikt het eigen exportformaat van Memos, zodat ook de Memos-website (0.31 en nieuwer) het kan importeren. Het is niet versleuteld: iedereen die het bestand heeft, kan je memo's lezen.",
-"The access token is stored encrypted on this phone and is only sent to your server. MemoCtrl works with Memos 0.21 and 0.27 to 0.31.": "Het toegangstoken wordt versleuteld op deze telefoon bewaard en alleen naar je server gestuurd. MemoCtrl werkt met Memos 0.21 en 0.27 tot 0.31.",
+"The access token is stored encrypted on this phone and is only sent to your server. MemoCtrl works with Memos 0.21 and 0.25 to 26.11.": "Het toegangstoken wordt versleuteld op deze telefoon bewaard en alleen naar je server gestuurd. MemoCtrl werkt met Memos 0.21 en 0.25 tot 26.11.",
 "The app lock, your accounts and your memos are not touched.": "De app-vergrendeling, je accounts en je memo's blijven ongemoeid.",
 "The export didn't finish: {error}": "De export is niet afgerond: {error}",
 "The export was stopped. The unfinished ZIP file was deleted.": "De export is gestopt. Het onafgewerkte ZIP-bestand is verwijderd.",
@@ -395,7 +395,7 @@
 "This doesn't look like a Memos server.": "Dit lijkt geen Memos-server te zijn.",
 "This isn't a Memos export, so every Markdown or text file becomes one private memo.": "Dit is geen Memos-export, dus elk Markdown- of tekstbestand wordt één privémemo.",
 "This memo no longer exists": "Deze memo bestaat niet meer",
-"This needs Memos 0.27 or newer on your server.": "Hiervoor is Memos 0.27 of nieuwer nodig op je server.",
+"This needs Memos 0.25 or newer on your server.": "Hiervoor is Memos 0.25 of nieuwer nodig op je server.",
 "This needs a Memos server.": "Hiervoor is een Memos-server nodig.",
 "This server runs Memos {version}, newer than MemoCtrl was made for ({supported}). Most things should work, but a newer version can change how memos are stored.": "Op deze server draait Memos {version}, nieuwer dan waarvoor MemoCtrl gemaakt is ({supported}). Het meeste zou moeten werken, maar een nieuwere versie kan veranderen hoe memo's worden bewaard.",
 "This server runs Memos {version}. MemoCtrl works with {supported}.": "Op deze server draait Memos {version}. MemoCtrl werkt met {supported}.",
@@ -501,5 +501,7 @@
 "This can't be undone.": "Dit kan niet ongedaan gemaakt worden.",
 "Delete and reset": "Wissen en resetten",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Niet alles kon gewist worden, dus blijft de app-vergrendeling aan. Probeer opnieuw.",
-"The client certificate is forgotten too.": "Het clientcertificaat wordt ook vergeten."
+"The client certificate is forgotten too.": "Het clientcertificaat wordt ook vergeten.",
+"Signed out on this phone": "Afgemeld op deze telefoon",
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Je server heeft het toegangstoken van MemoCtrl bewaard. Verwijder het op de website van je server, in de instellingen van je account, om het te beëindigen."
 }

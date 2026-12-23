@@ -29,5 +29,7 @@
 "Delete and reset": "Supprimer et réinitialiser",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Tout n'a pas pu être supprimé : le verrouillage reste actif. Réessayez.",
 "Something went wrong": "Une erreur est survenue",
-"The client certificate is forgotten too.": "Le certificat client est oublié aussi."
+"The client certificate is forgotten too.": "Le certificat client est oublié aussi.",
+"Signed out on this phone": "Déconnecté sur ce téléphone",
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Votre serveur a gardé le jeton d'accès de MemoCtrl. Pour y mettre fin, supprimez-le sur le site de votre serveur, dans les paramètres de votre compte."
 }

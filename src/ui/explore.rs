@@ -81,7 +81,7 @@ pub fn view(win: &Window) -> gtk::Widget {
             let host = s.account.host.clone();
             for m in memos {
                 let open: Option<Rc<dyn Fn()>> = if s.remote().supports_social() {
-                    // Comments and reactions need Memos 0.27 or newer; on 0.21 a card is all there is.
+                    // Comments and reactions need Memos 0.25 or newer; on 0.21 a card is all there is.
                     let (w2, id) = (w.clone(), m.remote_id.clone());
                     Some(Rc::new(move || w2.push(&crate::ui::detail::shared_page(&w2, &id))))
                 } else {

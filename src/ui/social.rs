@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Reactions, linked memos and comments of a memo on the server (Social.kt, Memos 0.27 and newer).
+//! Reactions, linked memos and comments of a memo on the server (Social.kt, Memos 0.25 and newer).
 //! All of it is read from the server when the memo opens and whenever the server says something
 //! changed; none of it is kept on the phone, so it needs a connection.
 

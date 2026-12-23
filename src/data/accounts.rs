@@ -372,7 +372,7 @@ impl From<ApiError> for SignInError {
 }
 
 pub fn supported_text() -> &'static str {
-    t("Memos 0.21 and Memos 0.27 to 0.31")
+    t("Memos 0.21 and Memos 0.25 to 26.11")
 }
 
 #[derive(PartialEq)]
@@ -404,8 +404,9 @@ pub fn verdict(api: ServerApi, version: &str) -> Verdict {
         },
         ServerApi::V1 => match v {
             None => Verdict::Newer,
-            Some(v) if v < [0, 27, 0] => Verdict::TooOld,
-            Some(v) if v > [0, 31, 0] => Verdict::Newer,
+            Some(v) if v < [0, 25, 0] => Verdict::TooOld,
+            // Every release of 26.11, not a later month.
+            Some([major, minor, _]) if (major, minor) > (26, 11) => Verdict::Newer,
             _ => Verdict::Supported,
         },
         ServerApi::Local => Verdict::Supported,
@@ -624,12 +625,18 @@ pub async fn switch_to(key: &str) {
 
 /// Signs out of [key] and deletes everything kept on the phone for it. A token the app made at
 /// password sign-in is revoked on the server too (when it can be reached).
-pub async fn sign_out(key: &str) {
+/// Gives the server's or MemoCtrl's words when the token may still work there.
+pub async fn sign_out(key: &str) -> Option<String> {
     let _g = OP.lock().await;
+    let mut kept = None;
     if let Some(acc) = accounts().into_iter().find(|a| a.key() == key) {
         if let (Some(id), Some(tok)) = (acc.token_id.clone(), token_of(key).await) {
             let c = client_for(acc.api, &acc.host, Some(tok), &acc.remote_identifier, acc.server_version.clone());
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), c.revoke_token(&id)).await;
+            if let Ok(Err(e @ ApiError::Api { .. })) = tokio::time::timeout(std::time::Duration::from_secs(5), c.revoke_token(&id)).await
+                && e.status() == 0
+            {
+                kept = Some(e.to_string());
+            }
         }
     }
     let remaining: Vec<Account> = accounts().into_iter().filter(|a| a.key() != key).collect();
@@ -648,6 +655,7 @@ pub async fn sign_out(key: &str) {
     db::delete_account(key);
     files::delete_account_files(key);
     prefs::clear_draft(key);
+    kept
 }
 
 fn replace_account(updated: Account) {

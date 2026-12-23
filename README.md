@@ -43,7 +43,7 @@ Everything MemoCtrl for Android does, on a Linux phone:
   the server)
 - **Explore** what others shared on your server; open a shared memo to read it in full, and tick its
   tasks when it's yours or you're an administrator
-- **Comments and reactions** under every memo that is on your server (Memos 0.27 or newer)
+- **Comments and reactions** under every memo that is on your server (Memos 0.25 or newer)
 - **Linked memos**: link a memo to your other memos, and see which memos link back to it
 - **Link previews**: the title and description of links in a memo, looked up by your server so your
   phone never contacts those websites (Memos 0.29 or newer)
@@ -54,7 +54,7 @@ Everything MemoCtrl for Android does, on a Linux phone:
 - **Places**: memos that have a location as dots on a map; the OpenStreetMap map pictures are only
   loaded after you turn that on
 - **Saved views**: your Memos shortcuts (named filters kept on the server), to open, add, change and
-  delete (Memos 0.27 or newer)
+  delete (Memos 0.25 or newer)
 - **Voice memos and sound files** play right in the memo
 - **Export and import memos as a ZIP file** in Memos' own export format (it keeps running when you
   leave Settings; attachments that are only links to other websites are saved as links, never
@@ -108,7 +108,7 @@ sh install.sh
 
 Open MemoCtrl, enter your Memos address (like `https://memos.example.com`; without `http://`
 MemoCtrl uses HTTPS) and sign in with your Memos username and password, or an access token. No
-server? Tap **Use without a server**. Memos 0.21, or Memos 0.27 to 0.31 (newer versions ask before
+server? Tap **Use without a server**. Memos 0.21, or Memos 0.25 to 26.11 (newer versions ask before
 you continue).
 
 ## Built by GitHub

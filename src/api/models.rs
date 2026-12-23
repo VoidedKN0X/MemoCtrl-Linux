@@ -112,7 +112,7 @@ pub struct RemoteRelation {
     pub comment: bool,
 }
 
-/// A saved view on the server: a name for a filter (a "shortcut" on Memos 0.27 to 0.30).
+/// A saved view on the server: a name for a filter (a "shortcut" on Memos 0.25 to 0.30).
 #[derive(Clone, Debug)]
 pub struct SavedView {
     pub name: String,

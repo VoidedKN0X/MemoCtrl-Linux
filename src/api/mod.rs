@@ -266,7 +266,7 @@ pub fn is_web(link: &str) -> bool {
 
 // ---------- One client per API generation ----------
 
-/// The client for one account's server: Memos 0.27 and newer, Memos 0.21, or none ("Use without a server").
+/// The client for one account's server: Memos 0.25 and newer, Memos 0.21, or none ("Use without a server").
 #[derive(Clone)]
 pub enum Remote {
     V0(v0::MemosV0),
@@ -281,7 +281,7 @@ fn none<T>() -> Result<T> {
 }
 
 fn too_old<T>() -> Result<T> {
-    Err(ApiError::api(t("This needs Memos 0.27 or newer on your server.")))
+    Err(ApiError::api(t("This needs Memos 0.25 or newer on your server.")))
 }
 
 impl Remote {
@@ -409,7 +409,7 @@ impl Remote {
         }
     }
 
-    // ---------- Only on Memos 0.27 and newer ----------
+    // ---------- Only on Memos 0.25 and newer ----------
 
     fn v1(&self) -> Result<&v1::MemosV1> {
         match self {
@@ -518,7 +518,7 @@ mod live {
             let up = r.update_memo(&m.remote_id, MemoChange { content: Some("Changed #test".into()), pinned: Some(true), archived: Some(false), location: Some(None), visibility: Some(Visibility::Public), resources: Some(vec![att.remote_id.clone()]) }).await.expect("update");
             assert!(up.pinned && up.location.is_none() && up.content == "Changed #test");
             let list = r.list_memos().await.expect("list");
-            assert!(list.iter().any(|x| x.remote_id == m.remote_id));
+            assert!(list.iter().any(|x| x.remote_id == m.remote_id && x.date == 1_700_000_000_000));
             let other = r.create_memo("Second", Visibility::Private, &[], None, None).await.expect("second");
             r.set_references(&m.remote_id, &[other.remote_id.clone()]).await.expect("refs");
             let rel = r.list_relations(&m.remote_id).await.expect("relations");
@@ -527,6 +527,8 @@ mod live {
             let cm = r.create_comment(&m.remote_id, "A comment", Visibility::Public).await.expect("comment");
             println!("comment {} by {:?}", cm.remote_id, cm.creator.as_ref().map(|u| u.name.clone()));
             assert_eq!(r.list_comments(&m.remote_id).await.expect("comments").len(), 1);
+            // A comment is never one of the memos.
+            assert!(r.list_memos().await.expect("list").iter().all(|x| x.content != "A comment"));
             let choices = r.reaction_choices().await;
             println!("reactions offered {:?}", choices);
             let re = r.add_reaction(&m.remote_id, &choices[0]).await.expect("react");
@@ -557,7 +559,9 @@ mod live {
                 let tx2 = tx.clone();
                 let _ = r2.watch_changes(move || { let _ = tx.send("connected"); }, move || { let _ = tx2.send("event"); }).await;
             });
-            assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.ok().flatten(), Some("connected"));
+            // Memos 0.27 and newer have the stream; on an older server the app must stop asking.
+            let stream = crate::data::accounts::parse_version(&v).is_some_and(|v| v >= [0, 27, 0]);
+            assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.ok().flatten(), stream.then_some("connected"));
             r.delete_memo(&other.remote_id).await.expect("delete");
             let ev = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.ok().flatten();
             println!("live event {:?}", ev);
@@ -565,8 +569,11 @@ mod live {
             r.delete_memo(&m.remote_id).await.expect("delete");
             r.delete_resource(&att.remote_id).await.ok();
             if let Some(id) = issued.id {
-                r.revoke_token(&id).await.expect("revoke");
-                assert!(r.current_user().await.is_err());
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                // Memos 0.26 to 0.29 often keep it: then that is what must be said.
+                let revoked = r.revoke_token(&id).await;
+                println!("revoked: {revoked:?}");
+                assert_eq!(revoked.is_ok(), r.current_user().await.is_err());
             }
         });
     }

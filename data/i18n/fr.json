@@ -180,7 +180,7 @@
 "MemoCtrl {version} · VKNXWorks": "MemoCtrl {version} · VKNXWorks",
 "Memos": "Mémos",
 "Memos 0.21 API": "API Memos 0.21",
-"Memos 0.21 and Memos 0.27 to 0.31": "Memos 0.21 et Memos 0.27 à 0.31",
+"Memos 0.21 and Memos 0.25 to 26.11": "Memos 0.21 et Memos 0.25 à 26.11",
 "Memos are kept on this phone and work offline. Changes sync to your server.": "Les mémos sont gardés sur ce téléphone et fonctionnent hors connexion. Les modifications se synchronisent avec votre serveur.",
 "Memos as a file": "Mémos sous forme de fichier",
 "Memos kept on this phone for this account are removed, including changes that haven't synced. They stay on your server.": "Les mémos de ce compte gardés sur ce téléphone sont supprimés, y compris les modifications non synchronisées. Ils restent sur votre serveur.",
@@ -371,7 +371,7 @@
 "The PINs didn't match. Start again.": "Les codes PIN ne correspondent pas. Recommencez.",
 "The ZIP file it was writing is incomplete and couldn't be deleted. Delete it yourself; it's not a usable export.": "Le fichier ZIP en cours d'écriture est incomplet et n'a pas pu être supprimé. Supprimez-le vous-même ; ce n'est pas une exportation utilisable.",
 "The ZIP file uses Memos' own export format, so the Memos website (0.31 and newer) can import it too. It isn't encrypted: anyone who has the file can read your memos.": "Le fichier ZIP utilise le format d'export de Memos, donc le site web de Memos (0.31 et plus récent) peut aussi l'importer. Il n'est pas chiffré : toute personne qui a le fichier peut lire vos mémos.",
-"The access token is stored encrypted on this phone and is only sent to your server. MemoCtrl works with Memos 0.21 and 0.27 to 0.31.": "Le jeton d'accès est stocké chiffré sur ce téléphone et n'est envoyé qu'à votre serveur. MemoCtrl fonctionne avec Memos 0.21 et 0.27 à 0.31.",
+"The access token is stored encrypted on this phone and is only sent to your server. MemoCtrl works with Memos 0.21 and 0.25 to 26.11.": "Le jeton d'accès est stocké chiffré sur ce téléphone et n'est envoyé qu'à votre serveur. MemoCtrl fonctionne avec Memos 0.21 et 0.25 à 26.11.",
 "The app lock, your accounts and your memos are not touched.": "Le verrouillage de l'appli, vos comptes et vos mémos ne sont pas modifiés.",
 "The export didn't finish: {error}": "L'export n'a pas abouti : {error}",
 "The export was stopped. The unfinished ZIP file was deleted.": "L'exportation a été arrêtée. Le fichier ZIP inachevé a été supprimé.",
@@ -395,7 +395,7 @@
 "This doesn't look like a Memos server.": "Ceci ne ressemble pas à un serveur Memos.",
 "This isn't a Memos export, so every Markdown or text file becomes one private memo.": "Ce n'est pas un export Memos : chaque fichier Markdown ou texte devient donc un mémo privé.",
 "This memo no longer exists": "Ce mémo n'existe plus",
-"This needs Memos 0.27 or newer on your server.": "Ceci nécessite Memos 0.27 ou plus récent sur votre serveur.",
+"This needs Memos 0.25 or newer on your server.": "Ceci nécessite Memos 0.25 ou plus récent sur votre serveur.",
 "This needs a Memos server.": "Ceci nécessite un serveur Memos.",
 "This server runs Memos {version}, newer than MemoCtrl was made for ({supported}). Most things should work, but a newer version can change how memos are stored.": "Ce serveur utilise Memos {version}, plus récent que la version prévue pour MemoCtrl ({supported}). La plupart des choses devraient fonctionner, mais une version plus récente peut changer la façon dont les mémos sont stockés.",
 "This server runs Memos {version}. MemoCtrl works with {supported}.": "Ce serveur utilise Memos {version}. MemoCtrl fonctionne avec {supported}.",
@@ -501,5 +501,7 @@
 "This can't be undone.": "Cette action est irréversible.",
 "Delete and reset": "Supprimer et réinitialiser",
 "Not everything could be deleted, so the app lock stays on. Try again.": "Tout n'a pas pu être supprimé : le verrouillage reste actif. Réessayez.",
-"The client certificate is forgotten too.": "Le certificat client est oublié aussi."
+"The client certificate is forgotten too.": "Le certificat client est oublié aussi.",
+"Signed out on this phone": "Déconnecté sur ce téléphone",
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Votre serveur a gardé le jeton d'accès de MemoCtrl. Pour y mettre fin, supprimez-le sur le site de votre serveur, dans les paramètres de votre compte."
 }

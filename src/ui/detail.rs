@@ -114,7 +114,7 @@ pub fn memo_page(win: &Window, id: &str) -> adw::NavigationPage {
                 if m.archived { t("Archived").into() } else { String::new() },
                 if m.needs_sync { t("Not synced yet").into() } else { String::new() },
             ]));
-            // Reactions, linked memos and comments live on the server only (Memos 0.27 and newer).
+            // Reactions, linked memos and comments live on the server only (Memos 0.25 and newer).
             if let Some(rid) = &m.remote_id {
                 if let Some(soc) = crate::ui::social::memo_social(&w, rid, m.visibility, m.archived, true) {
                     col.append(&soc);

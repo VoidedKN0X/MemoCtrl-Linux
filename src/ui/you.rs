@@ -215,13 +215,13 @@ fn build(win: &Window, col: &gtk::Box) {
     g.add(&nav_row(t("Servers and accounts"), None, Some("system-switch-user-symbolic"), move || w.push(&accounts_page(&w))));
     let (w, a2, rp) = (win.clone(), acc.clone(), s.repo.clone());
     g.add(&danger_row(if acc.is_local() { t("Delete local memos") } else { t("Sign out") }, None, "application-exit-symbolic", move || {
-        let key = a2.key();
+        let (key, w3) = (a2.key(), w.clone());
         if a2.is_local() {
-            confirm(w.widget(), t("Delete memos on this phone?"), t("Every memo, picture and file kept only on this phone is deleted for good. They aren't on any server, so they can't be brought back."), t("Delete local memos"), true, move || sign_out(key.clone()));
+            confirm(w.widget(), t("Delete memos on this phone?"), t("Every memo, picture and file kept only on this phone is deleted for good. They aren't on any server, so they can't be brought back."), t("Delete local memos"), true, move || sign_out(&w3, key.clone()));
         } else {
             let n = rp.status().unsynced;
             let body = if n > 0 { plural(n as i64, "{n} change hasn't synced yet and will be lost. Memos on your server stay there.", "{n} changes haven't synced yet and will be lost. Memos on your server stay there.", &[]) } else { t("Memos kept on this phone for this account are removed. They stay on your server.").into() };
-            confirm(w.widget(), &f("Sign out of {server}?", &[("server", &a2.server_name())]), &body, t("Sign out"), true, move || sign_out(key.clone()));
+            confirm(w.widget(), &f("Sign out of {server}?", &[("server", &a2.server_name())]), &body, t("Sign out"), true, move || sign_out(&w3, key.clone()));
         }
     }));
     col.append(&g);
@@ -253,9 +253,12 @@ fn glib_escape(s: &str) -> String {
     gtk::glib::markup_escape_text(s).to_string()
 }
 
-fn sign_out(key: String) {
+fn sign_out(win: &Window, key: String) {
+    let w = win.clone();
     rt::spawn_local(async move {
-        rt::run(async move { accounts::sign_out(&key).await }).await;
+        if let Some(kept) = rt::run(async move { accounts::sign_out(&key).await }).await {
+            info_dialog(w.widget(), t("Signed out on this phone"), &kept);
+        }
     });
 }
 
@@ -299,11 +302,11 @@ pub fn accounts_page(win: &Window) -> adw::NavigationPage {
                 let out = gtk::Button::builder().icon_name("application-exit-symbolic").css_classes(["flat", "circular"]).tooltip_text(t("Sign out of this account")).valign(gtk::Align::Center).build();
                 let (w2, a2) = (w.clone(), a.clone());
                 out.connect_clicked(move |_| {
-                    let key = a2.key();
+                    let (key, w3) = (a2.key(), w2.clone());
                     if a2.is_local() {
-                        confirm(w2.widget(), t("Delete memos on this phone?"), t("Every memo, picture and file kept only on this phone is deleted for good. They aren't on any server, so they can't be brought back."), t("Delete local memos"), true, move || sign_out(key.clone()));
+                        confirm(w2.widget(), t("Delete memos on this phone?"), t("Every memo, picture and file kept only on this phone is deleted for good. They aren't on any server, so they can't be brought back."), t("Delete local memos"), true, move || sign_out(&w3, key.clone()));
                     } else {
-                        confirm(w2.widget(), &f("Sign out of {server}?", &[("server", &a2.server_name())]), t("Memos kept on this phone for this account are removed, including changes that haven't synced. They stay on your server."), t("Sign out"), true, move || sign_out(key.clone()));
+                        confirm(w2.widget(), &f("Sign out of {server}?", &[("server", &a2.server_name())]), t("Memos kept on this phone for this account are removed, including changes that haven't synced. They stay on your server."), t("Sign out"), true, move || sign_out(&w3, key.clone()));
                     }
                 });
                 r.add_suffix(&out);

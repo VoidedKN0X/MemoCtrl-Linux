@@ -109,7 +109,7 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     spinner.set_size_request(28, 28);
     col.append(&button);
     col.append(&spinner);
-    col.append(&label(t("The access token is stored encrypted on this phone and is only sent to your server. MemoCtrl works with Memos 0.21 and 0.27 to 0.31."), &["caption", "dim-label"]));
+    col.append(&label(t("The access token is stored encrypted on this phone and is only sent to your server. MemoCtrl works with Memos 0.21 and 0.25 to 26.11."), &["caption", "dim-label"]));
 
     // No server (yet): memos stay on the phone. Only offered when there isn't a local-only account already.
     let local_b = gtk::Button::builder().css_classes(["pill"]).visible(!accounts::accounts().iter().any(|a| a.is_local())).build();

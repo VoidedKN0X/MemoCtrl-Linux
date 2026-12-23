@@ -939,7 +939,12 @@ mod live_sync {
             let anon = MemosV1::new(&url, None, "", None);
             let tok = anon.create_token_with_password(&user, &pass, "sync test").await.unwrap();
             let me = MemosV1::new(&url, Some(tok.token.clone()), "", None).me().await.unwrap();
-            let remote = Remote::V1(Arc::new(MemosV1::new(&url, Some(tok.token.clone()), &me.name, Some("0.31.0".into()))));
+            let version = anon.server_version().await.unwrap();
+            let remote = Remote::V1(Arc::new(MemosV1::new(&url, Some(tok.token.clone()), &me.name, Some(version))));
+            // An empty server gets a memo of its own.
+            if remote.list_memos().await.unwrap().is_empty() {
+                remote.create_memo("Already there", Visibility::Private, &[], None, None).await.unwrap();
+            }
             // Leftovers of an earlier run.
             for x in remote.list_memos().await.unwrap() {
                 if x.content.contains("#synctest") || x.content.contains("#synced") {
@@ -992,7 +997,8 @@ mod live_sync {
             assert!(remote.list_archived_memos().await.unwrap().iter().any(|x| Some(&x.remote_id) == first.remote_id.as_ref()));
             repo.restore_memo(&first.identifier);
             repo.sync().await.unwrap();
-            remote.revoke_token(tok.id.as_deref().unwrap()).await.unwrap();
+            // Memos 0.26 to 0.29 may keep it (see MemosV1::revoke_token).
+            let _ = remote.revoke_token(tok.id.as_deref().unwrap()).await;
         });
         let _ = std::fs::remove_dir_all(&dir);
     }
