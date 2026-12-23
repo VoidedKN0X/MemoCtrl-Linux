@@ -187,8 +187,3 @@ pub fn clear_draft(key: &str) {
         save_drafts(&all);
     }
 }
-
-/// Every draft of every account ("Forgot PIN?").
-pub fn clear_all_drafts() {
-    let _ = std::fs::remove_file(drafts_path());
-}

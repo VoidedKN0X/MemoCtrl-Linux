@@ -32,5 +32,12 @@
  "{n} minute ago": "{n} minuut geleden",
  "{n} minutes ago": "{n} minuten geleden",
  "{setting}: {old} → {new}": "{setting}: {old} → {new}",
- "Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Gewone HTTP is alleen toegestaan voor adressen op je eigen netwerk of VPN. Gebruik https:// voor deze server."
+ "Plain HTTP is only allowed for addresses on your own network or VPN. Use https:// for this server.": "Gewone HTTP is alleen toegestaan voor adressen op je eigen netwerk of VPN. Gebruik https:// voor deze server.",
+"Continue": "Doorgaan",
+"Delete and reset?": "Wissen en resetten?",
+"This can't be undone.": "Dit kan niet ongedaan gemaakt worden.",
+"Delete and reset": "Wissen en resetten",
+"Not everything could be deleted, so the app lock stays on. Try again.": "Niet alles kon gewist worden, dus blijft de app-vergrendeling aan. Probeer opnieuw.",
+"Something went wrong": "Er ging iets mis",
+"The client certificate is forgotten too.": "Het clientcertificaat wordt ook vergeten."
 }

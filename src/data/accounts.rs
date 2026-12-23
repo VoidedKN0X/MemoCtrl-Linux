@@ -81,6 +81,10 @@ impl Account {
         self.is_local() || self.host.to_lowercase().starts_with("https://")
     }
     pub fn title(&self) -> String {
+        // Its stored name is in the language the app had when it was made.
+        if self.is_local() && self.label.trim().is_empty() {
+            return self.server_name();
+        }
         for s in [&self.label, &self.display_name, &self.username] {
             if !s.trim().is_empty() {
                 return s.trim().to_string();

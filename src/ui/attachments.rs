@@ -107,6 +107,10 @@ fn playing(id: &str) -> bool {
 /// Plays one sound file at a time. [done] runs when it stops.
 fn play(id: &str, path: &std::path::Path, done: Rc<dyn Fn()>) -> bool {
     stop_audio();
+    // Set up with the first sound, not before the app's first window (16 ms on the phone).
+    if gst::init().is_err() {
+        return false;
+    }
     let Ok(p) = gst::ElementFactory::make("playbin").build() else { return false };
     let uri = files::file_uri(path);
     p.set_property("uri", &uri);

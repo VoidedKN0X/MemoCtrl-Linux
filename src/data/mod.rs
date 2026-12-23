@@ -9,6 +9,7 @@ pub mod lock;
 pub mod markdown;
 pub mod memozip;
 pub mod prefs;
+pub mod reset;
 pub mod repo;
 pub mod sealed;
 pub mod ziptasks;

@@ -112,6 +112,8 @@ fn main() -> glib::ExitCode {
     private_folders();
     data::guard::harden_process();
     let _ = rt::rt();
+    // "Forgot PIN?": what it started is finished before anything shows.
+    data::reset::finish();
     // The app lock's state in the keyring and in the app's files are brought in line, off the start
     // path (it asks the keyring). A lock that was taken off by deleting a file comes back on.
     std::thread::spawn(|| {
@@ -125,7 +127,6 @@ fn main() -> glib::ExitCode {
         }
     });
     gio::resources_register_include!("memoctrl.gresource").expect("bundled resources");
-    let _ = gst::init();
     let app = adw::Application::builder().application_id(app_id()).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
     app.connect_startup(|app| {
         // The phone locks its screen or goes to sleep: MemoCtrl locks with it.

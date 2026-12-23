@@ -1055,6 +1055,7 @@ fn voice_dialog(st: &Rc<State>) {
     d.set_can_close(true);
     // For checking the recorder on a device without its microphone: MEMOCTRL_TEST_AUDIO_SRC=audiotestsrc.
     let source = crate::hook!("MEMOCTRL_TEST_AUDIO_SRC").ok().filter(|s| s == "audiotestsrc").map(|s| format!("{s} is-live=true")).unwrap_or_else(|| "autoaudiosrc".into());
+    let _ = gst::init();
     let pipeline = gst::parse::launch(&format!("{source} ! audioconvert ! audioresample ! opusenc bitrate=64000 ! oggmux ! filesink location=\"{}\"", file.display().to_string().replace('"', "")))
         .ok()
         .and_then(|p| p.downcast::<gst::Pipeline>().ok());

@@ -495,5 +495,11 @@
 "The file or folder doesn't exist": "Het bestand of de map bestaat niet",
 "No permission to read or write there": "Geen toestemming om daar te lezen of te schrijven",
 "There's no space left": "Er is geen ruimte meer vrij",
-"The port is already in use": "De poort is al in gebruik"
+"The port is already in use": "De poort is al in gebruik",
+"Continue": "Doorgaan",
+"Delete and reset?": "Wissen en resetten?",
+"This can't be undone.": "Dit kan niet ongedaan gemaakt worden.",
+"Delete and reset": "Wissen en resetten",
+"Not everything could be deleted, so the app lock stays on. Try again.": "Niet alles kon gewist worden, dus blijft de app-vergrendeling aan. Probeer opnieuw.",
+"The client certificate is forgotten too.": "Het clientcertificaat wordt ook vergeten."
 }
