@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{self, ApiError, Remote, User, Visibility};
-use crate::data::guard::{self, Secret};
+use crate::data::guard::Secret;
 use crate::data::{db, files, lock, prefs, repo::Repo};
 use crate::i18n::{f, t};
 
@@ -207,7 +207,10 @@ pub fn try_now() {
 }
 
 async fn ask(key: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> {
-    guard::keyring_of(crate::app_id(), "token", Some(("account", key)), what).await
+    #[cfg(test)]
+    return super::fake_keyring::ask("token", key, what);
+    #[cfg(not(test))]
+    crate::data::guard::keyring_of(crate::app_id(), "token", Some(("account", key)), what).await
 }
 
 /// What's stored for an account: the token, or a sealed one ("vault1:…"). Err: the keyring didn't answer.
@@ -829,4 +832,23 @@ pub fn sync_in_background() {
             let _ = s.repo.sync().await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::fake_keyring::with;
+
+    #[tokio::test]
+    async fn a_silent_keyring_is_not_signed_out() {
+        assert_eq!(token_of("test:alice").await, Ok(None));
+        assert!(write_token("test:alice", "token-1").await);
+        with(|k| (k.silent, k.writes) = (true, 0));
+        assert_eq!(token_of("test:alice").await, Err(()));
+        assert!(!write_token("test:alice", "token-2").await);
+        // It answers again: the same token, and nothing was written or remembered meanwhile.
+        with(|k| k.silent = false);
+        assert_eq!(token_of("test:alice").await, Ok(Some("token-1".into())));
+        assert_eq!(with(|k| k.writes), 0);
+    }
 }

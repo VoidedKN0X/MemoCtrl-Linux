@@ -4,6 +4,8 @@ pub mod backup;
 pub mod certs;
 pub mod db;
 pub mod files;
+#[cfg(test)]
+pub mod fake_keyring;
 pub mod guard;
 pub mod lock;
 pub mod markdown;
