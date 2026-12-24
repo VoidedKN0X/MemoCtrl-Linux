@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.15 (2026-12-24)
+
+When the phone's keyring doesn't answer at the start, MemoCtrl no longer shows "No memos yet": it says your memos can't be opened right now and that nothing is lost, and goes on by itself as soon as the keyring answers. A PIN that couldn't be checked isn't called wrong and doesn't count as a wrong try, and the app says so when the key behind the PIN is gone. A wait after wrong PINs goes on while the app is closed and doesn't begin again once it is over.
+
 ## v1.0.14 (2026-12-23)
 
 Works with Memos 0.25, 0.26 and the newest 26.10 and 26.11 servers too; comments no longer show up as separate notes; signing out tells you when the server still accepts the old sign-in.
