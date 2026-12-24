@@ -251,6 +251,7 @@ pub fn sheet(parent: &impl IsA<gtk::Widget>, title: &str, content: &impl IsA<gtk
     let s = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(content).build();
     tv.set_content(Some(&s));
     let d = adw::Dialog::builder().child(&tv).content_width(480).build();
+    super::sheet::follow(&d, 480);
     d.present(Some(parent));
     d
 }

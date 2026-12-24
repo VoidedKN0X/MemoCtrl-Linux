@@ -12,6 +12,7 @@ pub mod memos;
 pub mod places;
 pub mod search;
 pub mod settings;
+pub mod sheet;
 pub mod signin;
 pub mod social;
 pub mod tags;
