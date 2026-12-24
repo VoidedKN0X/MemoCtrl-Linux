@@ -676,6 +676,14 @@ pub fn open(win: &Window, start: Start) {
     update_visibility_button(&st);
     render_attachments(&st);
     st.update_post();
+    // Once the page has slid in: before that the text can refuse the focus, and the keyboard stays away.
+    let v = view.clone();
+    let first = Cell::new(true);
+    page.connect_shown(move |_| {
+        if first.replace(false) {
+            v.grab_focus();
+        }
+    });
     win.push(&page);
     // For checking the recorder on a device (with MEMOCTRL_TEST_AUDIO_SRC).
     if crate::hook!("MEMOCTRL_TEST_VOICE").is_ok() {
@@ -684,10 +692,6 @@ pub fn open(win: &Window, start: Start) {
         let st2 = st.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || voice_dialog(&st2));
     }
-    let v = view.clone();
-    glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
-        v.grab_focus();
-    });
 }
 
 fn update_visibility_button(st: &State) {
