@@ -143,7 +143,7 @@ fn key() -> Option<[u8; 32]> {
 }
 
 /// The data key, made the first time it's needed. None when the keyring can't be reached; that
-/// isn't asked again for half a minute, so a keyring that doesn't answer can't stall every read.
+/// isn't asked again for five seconds, so a keyring that doesn't answer can't stall every read.
 #[cfg(not(test))]
 fn key() -> Option<[u8; 32]> {
     use std::time::{Duration, Instant};
@@ -152,7 +152,7 @@ fn key() -> Option<[u8; 32]> {
     if s.0.is_some() {
         return s.0;
     }
-    if s.1.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) {
+    if s.1.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
         return None;
     }
     s.0 = fetch_key();
@@ -163,23 +163,21 @@ fn key() -> Option<[u8; 32]> {
 /// From the keyring (item "data-key" of this app id), made and stored the first time.
 #[cfg(not(test))]
 fn fetch_key() -> Option<[u8; 32]> {
+    use crate::data::guard::{Secret, keyring};
     use base64::Engine;
-    use std::collections::HashMap;
+    let read = |b: Vec<u8>| <[u8; 32]>::try_from(&base64::engine::general_purpose::STANDARD.decode(b).ok()?[..]).ok();
     let fut = async move {
-        let attrs: HashMap<&str, String> = HashMap::from([("application", crate::app_id().to_string()), ("kind", "data-key".to_string())]);
-        let kr = crate::keyring_open().await?;
-        // Looked up; only a keyring that answered "nothing there" gets a new key.
-        let items = tokio::time::timeout(crate::KEYRING_WAIT, kr.search_items(&attrs)).await.ok()?.ok()?;
-        if let Some(item) = items.first() {
-            let s = item.secret().await.ok()?;
-            let b = base64::engine::general_purpose::STANDARD.decode(s.as_bytes()).ok()?;
-            return <[u8; 32]>::try_from(&b[..]).ok();
+        // Looked up; only a keyring that answered "nothing there" gets a new key, and never in the
+        // place of one that is there after all.
+        if let Some(b) = keyring(crate::app_id(), "data-key", Secret::Get).await.ok()? {
+            return read(b);
         }
         let mut k = [0u8; 32];
         rand::thread_rng().fill_bytes(&mut k);
-        let v = base64::engine::general_purpose::STANDARD.encode(k);
-        kr.create_item("MemoCtrl data-key", &attrs, v.into_bytes(), true).await.ok()?;
-        Some(k)
+        let value = base64::engine::general_purpose::STANDARD.encode(k).into_bytes();
+        keyring(crate::app_id(), "data-key", Secret::PutNew { label: "MemoCtrl data-key".into(), value }).await.ok()?;
+        // Only a key that reads back is used.
+        read(keyring(crate::app_id(), "data-key", Secret::Get).await.ok()??)
     };
     // A runtime of its own on a thread of its own: this is called from the main thread and from
     // workers, and the shared runtime may have every worker waiting.

@@ -77,7 +77,10 @@ pub fn finish() {
         return;
     }
     test_kill("erased");
-    crate::rt::rt().block_on(lock::reset());
+    if !crate::rt::rt().block_on(lock::reset()) {
+        FAILED.store(true, Ordering::SeqCst);
+        return;
+    }
     test_kill("unlocked");
     let _ = std::fs::remove_file(dir().join(MARKER));
     sync_dir(&dir());
@@ -102,11 +105,8 @@ fn empty(dir: &Path, keep: &[&str]) -> bool {
 /// Deletes every keyring item of this [kind] of ours, also one whose account is already gone from the
 /// list. True when the keyring answered and has none left: only then may the lock go.
 async fn forget_items(kind: &str) -> bool {
-    let Some(kr) = crate::keyring_open().await else { return false };
-    let _ = kr.unlock().await;
-    let a = std::collections::HashMap::from([("application", crate::app_id()), ("kind", kind)]);
-    let _ = kr.delete(&a).await;
-    kr.search_items(&a).await.is_ok_and(|l| l.is_empty())
+    use crate::data::guard::{Secret, keyring};
+    keyring(crate::app_id(), kind, Secret::Delete).await.is_ok() && matches!(keyring(crate::app_id(), kind, Secret::Get).await, Ok(None))
 }
 
 /// The accounts and their sign-in, the client certificate, memos, pictures and drafts. The settings stay.

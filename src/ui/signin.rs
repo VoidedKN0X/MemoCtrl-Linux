@@ -14,6 +14,18 @@ use crate::rt;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 
+/// The keyring doesn't answer: the sign-in and the key of the memos are in it.
+pub fn waiting() -> adw::NavigationPage {
+    let p = crate::ui::widgets::empty("system-lock-screen-symbolic", t("Your memos can't be opened now"), t("This phone's keyring isn't answering, and it keeps the key to your memos and your sign-in. Nothing is lost: MemoCtrl goes on by itself when the keyring answers."));
+    let b = gtk::Button::builder().label(t("Try again")).halign(gtk::Align::Center).css_classes(["pill", "suggested-action"]).build();
+    b.connect_clicked(|_| crate::data::accounts::try_now());
+    p.set_child(Some(&b));
+    let tv = adw::ToolbarView::new();
+    tv.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
+    tv.set_content(Some(&p));
+    adw::NavigationPage::builder().title("MemoCtrl").child(&tv).build()
+}
+
 pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     let col = vbox(14);
     col.set_margin_start(24);

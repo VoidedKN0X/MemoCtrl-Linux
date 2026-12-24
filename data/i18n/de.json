@@ -1,4 +1,10 @@
 {
+"Your memos can't be opened now": "Deine Memos können gerade nicht geöffnet werden",
+"This phone's keyring isn't answering, and it keeps the key to your memos and your sign-in. Nothing is lost: MemoCtrl goes on by itself when the keyring answers.": "Der Schlüsselbund dieses Telefons antwortet nicht, und er bewahrt den Schlüssel zu deinen Memos und deine Anmeldung auf. Nichts ist verloren: MemoCtrl macht von selbst weiter, sobald der Schlüsselbund antwortet.",
+"Try again": "Erneut versuchen",
+"This phone's keyring didn't answer, so the lock is still on. Try again.": "Der Schlüsselbund dieses Telefons hat nicht geantwortet, daher ist die Sperre noch an. Versuche es erneut.",
+"What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Was dieses Telefon zum Prüfen deiner PIN aufbewahrt hat, ist weg, daher kann keine PIN mehr geprüft werden. Deine PIN ist nicht falsch. Mit „PIN vergessen?“ fängst du neu an.",
+"This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "Der Schlüsselbund dieses Telefons hat nicht geantwortet, daher konnte die PIN nicht geprüft werden. Versuche es erneut.",
 "#{old} → #{new}": "#{old} → #{new}",
 "#{tag} (and its sub-tags) is taken out of the text of {n} memo. The memo itself stays. The change syncs to your server like any edit.": "#{tag} (und seine Unter-Tags) wird aus dem Text von {n} Memo entfernt. Das Memo selbst bleibt. Die Änderung wird wie jede Bearbeitung mit deinem Server synchronisiert.",
 "#{tag} (and its sub-tags) is taken out of the text of {n} memos. The memos themselves stay. The change syncs to your server like any edit.": "#{tag} (und seine Unter-Tags) wird aus dem Text von {n} Memos entfernt. Die Memos selbst bleiben. Die Änderung wird wie jede Bearbeitung mit deinem Server synchronisiert.",

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{self, ApiError, Remote, User, Visibility};
+use crate::data::guard::{self, Secret};
 use crate::data::{db, files, lock, prefs, repo::Repo};
 use crate::i18n::{f, t};
 
@@ -187,44 +188,54 @@ fn set_active(s: Option<Arc<Session>>) {
 
 // ---------- Tokens in the keyring ----------
 
-fn attrs(key: &str) -> HashMap<&'static str, String> {
-    HashMap::from([("application", crate::app_id().to_string()), ("kind", "token".to_string()), ("account", key.to_string())])
+/// The keyring didn't answer when the active account was opened: whether its token is there isn't
+/// known. Never shown as signed out; it's asked again by itself ([activate]).
+static SILENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RETRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static AGAIN: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+pub fn silent() -> bool {
+    SILENT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-async fn keyring() -> Option<oo7::Keyring> {
-    let kr = crate::keyring_open().await?;
-    kr.unlock().await.ok();
-    Some(kr)
+/// "Try again", or MemoCtrl came back in front.
+pub fn try_now() {
+    if silent() {
+        crate::data::guard::ask_again();
+        AGAIN.notify_one();
+    }
 }
 
-/// What's stored for an account: the token, or a sealed one ("vault1:…").
-async fn stored_token(key: &str) -> Option<String> {
-    let kr = keyring().await?;
-    let items = kr.search_items(&attrs(key)).await.ok()?;
-    String::from_utf8(items.first()?.secret().await.ok()?.to_vec()).ok()
+async fn ask(key: &str, what: Secret) -> Result<Option<Vec<u8>>, ()> {
+    guard::keyring_of(crate::app_id(), "token", Some(("account", key)), what).await
+}
+
+/// What's stored for an account: the token, or a sealed one ("vault1:…"). Err: the keyring didn't answer.
+async fn stored_token(key: &str) -> Result<Option<String>, ()> {
+    Ok(ask(key, Secret::Get).await?.and_then(|b| String::from_utf8(b).ok()))
 }
 
 async fn write_token(key: &str, value: &str) -> bool {
-    let Some(kr) = keyring().await else { return false };
-    kr.create_item("MemoCtrl access token", &attrs(key), value.as_bytes().to_vec(), true).await.is_ok()
+    ask(key, Secret::Put { label: "MemoCtrl access token".into(), value: value.as_bytes().to_vec() }).await.is_ok()
 }
 
 async fn delete_token(key: &str) {
     TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).remove(key);
-    if let Some(kr) = keyring().await {
-        let _ = kr.delete(&attrs(key)).await;
-    }
+    let _ = ask(key, Secret::Delete).await;
 }
 
-/// The token of [key], None while it's sealed by the app lock and the app is locked.
-async fn token_of(key: &str) -> Option<String> {
+/// The token of [key]; Ok(None) when there is none, or while the app lock keeps it sealed. Err: the
+/// keyring didn't answer.
+async fn token_of(key: &str) -> Result<Option<String>, ()> {
     if let Some(t) = TOKENS.lock().unwrap().as_ref().and_then(|m| m.get(key).cloned()) {
-        return Some(t);
+        return Ok(Some(t));
     }
-    let stored = stored_token(key).await?;
-    let plain = if lock::is_sealed(&stored) { lock::open(&stored)? } else { stored };
-    TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key.to_string(), plain.clone());
-    Some(plain)
+    let Some(stored) = stored_token(key).await? else { return Ok(None) };
+    let plain = if lock::is_sealed(&stored) { lock::open(&stored) } else { Some(stored) };
+    if let Some(p) = &plain {
+        TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key.to_string(), p.clone());
+    }
+    Ok(plain)
 }
 
 /// Saves a token: sealed with the app lock's key too when the lock is on.
@@ -237,11 +248,21 @@ async fn store_token(key: &str, token: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Seals or unseals every saved token to match [seal] (only while unlocked).
-pub async fn apply_sealing(seal: bool) {
+/// Seals or unseals every saved token to match [seal] (only while unlocked). False when one of them
+/// couldn't be read or written: that one is still as it was, so the lock must not go.
+#[must_use]
+pub async fn apply_sealing(seal: bool) -> bool {
+    let mut all = true;
     for a in accounts().into_iter().filter(|a| !a.is_local()) {
         let key = a.key();
-        let Some(stored) = stored_token(&key).await else { continue };
+        let stored = match stored_token(&key).await {
+            Ok(Some(s)) => s,
+            Ok(None) => continue,
+            Err(()) => {
+                all = false;
+                continue;
+            }
+        };
         let sealed = lock::is_sealed(&stored);
         if sealed == seal {
             continue;
@@ -249,16 +270,22 @@ pub async fn apply_sealing(seal: bool) {
         let plain = if sealed {
             match lock::open(&stored) {
                 Some(p) => p,
-                None => continue,
+                // Sealed by a lock that is gone: nothing opens it any more, also not this one.
+                None => {
+                    all &= lock::is_open();
+                    continue;
+                }
             }
         } else {
             stored
         };
         let value = if seal { lock::seal(&plain) } else { Some(plain) };
-        if let Some(v) = value {
-            write_token(&key, &v).await;
-        }
+        all &= match value {
+            Some(v) => write_token(&key, &v).await && stored_token(&key).await == Ok(Some(v)),
+            None => false,
+        };
     }
+    all
 }
 
 // ---------- Opening and closing ----------
@@ -271,8 +298,37 @@ fn client_for(api: ServerApi, host: &str, token: Option<String>, user_name: &str
     }
 }
 
+/// [work], which asks the keyring. After two seconds without an answer the window says so.
+async fn said<T>(work: impl Future<Output = T>) -> T {
+    tokio::pin!(work);
+    tokio::select! {
+        r = &mut work => return r,
+        _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+    }
+    if active().is_none() && !SILENT.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        crate::events::send(crate::events::Event::Session);
+    }
+    work.await
+}
+
 async fn activate(acc: &Account, known_token: Option<String>) {
-    let token = if acc.is_local() { Some(String::new()) } else if known_token.is_some() { known_token } else { token_of(&acc.key()).await };
+    // The memos are sealed with a key from the keyring: without it nothing opens (also without a server).
+    if !said(tokio::task::spawn_blocking(db::readable)).await.unwrap_or(false) {
+        wait_for_keyring();
+        set_active(None);
+        return;
+    }
+    let token = if acc.is_local() { Some(String::new()) } else if known_token.is_some() { known_token } else {
+        match said(token_of(&acc.key())).await {
+            Ok(t) => t,
+            Err(()) => {
+                wait_for_keyring();
+                set_active(None);
+                return;
+            }
+        }
+    };
+    SILENT.store(false, std::sync::atomic::Ordering::SeqCst);
     let Some(token) = token else {
         set_active(None);
         return;
@@ -286,13 +342,41 @@ async fn activate(acc: &Account, known_token: Option<String>) {
     set_active(Some(Arc::new(Session { account: acc.clone(), token, repo })));
 }
 
+/// Asks the keyring again after 5 seconds, then ever less often (up to once a minute), until it answers.
+fn wait_for_keyring() {
+    use std::sync::atomic::Ordering::SeqCst;
+    SILENT.store(true, SeqCst);
+    if RETRYING.swap(true, SeqCst) {
+        return;
+    }
+    tokio::spawn(async {
+        let mut wait = 5;
+        while silent() {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(wait), AGAIN.notified()).await;
+            wait = (wait * 2).min(60);
+            let _g = OP.lock().await;
+            if active().is_some() || (lock::enabled() && !lock::is_open()) {
+                // Signed in meanwhile, or locked: unlocking opens the account.
+                SILENT.store(false, SeqCst);
+            } else {
+                activate_saved().await;
+            }
+        }
+        RETRYING.store(false, SeqCst);
+        crate::events::send(crate::events::Event::Session);
+    });
+}
+
 async fn activate_saved() {
     let list = accounts();
     let key = active_key();
     let acc = list.iter().find(|a| Some(a.key()) == key).or(list.first()).cloned();
     match acc {
         Some(a) => activate(&a, None).await,
-        None => set_active(None),
+        None => {
+            SILENT.store(false, std::sync::atomic::Ordering::SeqCst);
+            set_active(None)
+        }
     }
 }
 
@@ -323,7 +407,8 @@ pub fn on_locked() {
 pub async fn on_unlocked() {
     let _g = OP.lock().await;
     if lock::enabled() && lock::is_open() {
-        apply_sealing(true).await;
+        // (One the keyring doesn't give now is sealed at the next unlock.)
+        let _ = apply_sealing(true).await;
     }
     if active().is_none() {
         activate_saved().await;
@@ -630,7 +715,7 @@ pub async fn sign_out(key: &str) -> Option<String> {
     let _g = OP.lock().await;
     let mut kept = None;
     if let Some(acc) = accounts().into_iter().find(|a| a.key() == key) {
-        if let (Some(id), Some(tok)) = (acc.token_id.clone(), token_of(key).await) {
+        if let (Some(id), Some(tok)) = (acc.token_id.clone(), token_of(key).await.ok().flatten()) {
             let c = client_for(acc.api, &acc.host, Some(tok), &acc.remote_identifier, acc.server_version.clone());
             if let Ok(Err(e @ ApiError::Api { .. })) = tokio::time::timeout(std::time::Duration::from_secs(5), c.revoke_token(&id)).await
                 && e.status() == 0

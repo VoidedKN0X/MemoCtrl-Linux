@@ -89,9 +89,12 @@ fn path() -> PathBuf {
     gtk::glib::user_data_dir().join("memoctrl").join("memos.json")
 }
 
-/// The store on disk is sealed and the keyring couldn't be reached when it was loaded: the memos
-/// shown are not what is saved, so nothing is written over the file ([flush]).
-static LOCKED: AtomicBool = AtomicBool::new(false);
+/// Whether the memos on disk can be read (reads them; not for the main thread). False: they're sealed
+/// and the keyring didn't answer, so no account may open yet: what you'd write then couldn't be kept.
+pub fn readable() -> bool {
+    with(|_| ());
+    STORE.lock().unwrap().is_some()
+}
 
 fn with<T>(f: impl FnOnce(&mut Store) -> T) -> T {
     let mut g = STORE.lock().unwrap();
@@ -100,10 +103,8 @@ fn with<T>(f: impl FnOnce(&mut Store) -> T) -> T {
         *g = Some(match sealed::read(&path()) {
             sealed::Read::Data(b) => serde_json::from_slice(&b).unwrap_or_default(),
             sealed::Read::Missing => Store::default(),
-            sealed::Read::Locked => {
-                LOCKED.store(true, Ordering::SeqCst);
-                Store::default()
-            }
+            // Not remembered: read again next time, and nothing is written over the file ([flush]).
+            sealed::Read::Locked => return f(&mut Store::default()),
         });
     }
     f(g.as_mut().unwrap())
@@ -149,8 +150,7 @@ pub fn flush() {
             None => return,
         }
     };
-    // Never over a sealed store that couldn't be opened this time.
-    if LOCKED.load(Ordering::SeqCst) || sealed::write(&path(), &bytes).is_err() {
+    if sealed::write(&path(), &bytes).is_err() {
         DIRTY.store(true, Ordering::SeqCst);
     }
 }

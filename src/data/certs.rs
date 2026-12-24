@@ -3,13 +3,10 @@
 //! proxy that asks for one (mutual TLS). Android keeps it in its certificate store and remembers its
 //! name; here the certificate and key are kept in the keyring, with the name in the settings folder.
 
-use std::collections::HashMap;
-
+use crate::data::guard::{Secret, keyring};
 use crate::i18n::t;
 
-fn attrs() -> HashMap<&'static str, String> {
-    HashMap::from([("application", crate::app_id().to_string()), ("kind", "client-certificate".to_string())])
-}
+const KIND: &str = "client-certificate";
 
 fn name_path() -> std::path::PathBuf {
     gtk::glib::user_config_dir().join("memoctrl").join("client-certificate-name")
@@ -41,9 +38,7 @@ pub fn to_pem(bytes: &[u8], password: &str) -> Result<String, String> {
 
 /// Uses [pem] from now on for every server, under [name].
 pub async fn select(pem: String, name: String) -> bool {
-    let Some(kr) = crate::keyring_open().await else { return false };
-    kr.unlock().await.ok();
-    if kr.create_item("MemoCtrl client certificate", &attrs(), pem.as_bytes().to_vec(), true).await.is_err() {
+    if keyring(crate::app_id(), KIND, Secret::Put { label: "MemoCtrl client certificate".into(), value: pem.as_bytes().to_vec() }).await.is_err() {
         return false;
     }
     let p = name_path();
@@ -57,9 +52,7 @@ pub async fn select(pem: String, name: String) -> bool {
 
 /// "Stop using the certificate".
 pub async fn clear() {
-    if let Some(kr) = crate::keyring_open().await {
-        let _ = kr.delete(&attrs()).await;
-    }
+    let _ = keyring(crate::app_id(), KIND, Secret::Delete).await;
     let _ = std::fs::remove_file(name_path());
     crate::api::set_client_certificate(None);
 }
@@ -69,13 +62,19 @@ pub async fn load() {
     if selected_name().is_none() {
         return;
     }
-    let Some(kr) = crate::keyring_open().await else { return };
-    kr.unlock().await.ok();
-    let Ok(items) = kr.search_items(&attrs()).await else { return };
-    let Some(item) = items.first() else { return };
-    if let Ok(s) = item.secret().await {
-        if let Ok(pem) = String::from_utf8(s.to_vec()) {
-            crate::api::set_client_certificate(Some(pem));
+    let mut wait = 5;
+    let pem = loop {
+        match keyring(crate::app_id(), KIND, Secret::Get).await {
+            Ok(b) => break b,
+            // The keyring didn't answer: asked again, until it does or the certificate is dropped.
+            Err(()) => tokio::time::sleep(std::time::Duration::from_secs(wait)).await,
         }
+        wait = (wait * 2).min(60);
+        if selected_name().is_none() {
+            return;
+        }
+    };
+    if let Some(pem) = pem.and_then(|b| String::from_utf8(b).ok()) {
+        crate::api::set_client_certificate(Some(pem));
     }
 }

@@ -1,4 +1,10 @@
 {
+"Your memos can't be opened now": "Vos mémos ne peuvent pas être ouverts pour le moment",
+"This phone's keyring isn't answering, and it keeps the key to your memos and your sign-in. Nothing is lost: MemoCtrl goes on by itself when the keyring answers.": "Le trousseau de ce téléphone ne répond pas, et il garde la clé de vos mémos et votre connexion. Rien n'est perdu : MemoCtrl continue tout seul dès que le trousseau répond.",
+"Try again": "Réessayer",
+"This phone's keyring didn't answer, so the lock is still on. Try again.": "Le trousseau de clés de ce téléphone n'a pas répondu, le verrouillage est donc toujours actif. Réessayez.",
+"What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Ce que ce téléphone gardait pour vérifier votre code a disparu : aucun code ne peut plus être vérifié. Votre code n'est pas faux. « Code PIN oublié ? » permet de recommencer.",
+"This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "Le trousseau de clés de ce téléphone n'a pas répondu, le code PIN n'a donc pas pu être vérifié. Réessayez.",
 "#{old} → #{new}": "#{old} → #{new}",
 "#{tag} (and its sub-tags) is taken out of the text of {n} memo. The memo itself stays. The change syncs to your server like any edit.": "#{tag} (et ses sous-tags) est retiré du texte de {n} mémo. Le mémo lui-même reste. La modification se synchronise avec votre serveur comme toute modification.",
 "#{tag} (and its sub-tags) is taken out of the text of {n} memos. The memos themselves stay. The change syncs to your server like any edit.": "#{tag} (et ses sous-tags) est retiré du texte de {n} mémos. Les mémos eux-mêmes restent. La modification se synchronise avec votre serveur comme toute modification.",

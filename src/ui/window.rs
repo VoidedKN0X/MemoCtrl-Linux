@@ -31,7 +31,7 @@ struct Inner {
     toasts: adw::ToastOverlay,
     listeners: RefCell<Vec<Listener>>,
     /// What the main page was built for: (ready, active account key).
-    shown: RefCell<Option<(bool, Option<String>)>>,
+    shown: RefCell<Option<(bool, bool, Option<String>)>>,
     pending: RefCell<Option<Pending>>,
     /// The editor keeps what was typed when the app lock closes it.
     before_lock: RefCell<Option<Rc<dyn Fn()>>>,
@@ -97,6 +97,7 @@ impl Window {
                 crate::bg::set_foreground(false);
                 crate::data::db::flush();
             } else {
+                accounts::try_now();
                 if lock::needs_unlock() {
                     me.show_lock();
                     return;
@@ -260,8 +261,9 @@ impl Window {
         crate::bg::set_foreground(true);
     }
 
-    fn state() -> (bool, Option<String>) {
-        (accounts::ready(), accounts::active().map(|s| s.account.key()))
+    /// Whether there's something to show, and the account that is open.
+    fn state() -> (bool, bool, Option<String>) {
+        (accounts::ready(), accounts::silent(), accounts::active().map(|s| s.account.key()))
     }
 
     fn session_changed(&self) {
@@ -281,16 +283,18 @@ impl Window {
         self.0.select_tab.replace(None);
         self.0.before_lock.replace(None);
         let page = match &state {
-            (false, _) => adw::NavigationPage::builder().title("MemoCtrl").child(&crate::ui::widgets::loading_view()).build(),
-            (true, None) => crate::ui::signin::page(self, false),
-            (true, Some(_)) => {
+            (false, false, _) => adw::NavigationPage::builder().title("MemoCtrl").child(&crate::ui::widgets::loading_view()).build(),
+            // The keyring doesn't answer: never the sign-in page, as you're not signed out.
+            (_, true, None) => crate::ui::signin::waiting(),
+            (_, _, None) => crate::ui::signin::page(self, false),
+            (_, _, Some(_)) => {
                 // A first sync for this account; later ones happen whenever the app comes back.
                 accounts::sync_in_background();
                 crate::ui::home::page(self)
             }
         };
         self.0.nav.replace(&[page]);
-        if state.1.is_some() {
+        if state.2.is_some() {
             self.run_pending();
         }
     }

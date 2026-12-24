@@ -1,4 +1,10 @@
 {
+"Your memos can't be opened now": "Je memo's kunnen nu niet worden geopend",
+"This phone's keyring isn't answering, and it keeps the key to your memos and your sign-in. Nothing is lost: MemoCtrl goes on by itself when the keyring answers.": "De sleutelbos van deze telefoon antwoordt niet, en die bewaart de sleutel van je memo's en je aanmelding. Er is niets verloren: MemoCtrl gaat vanzelf verder als de sleutelbos antwoordt.",
+"Try again": "Opnieuw proberen",
+"This phone's keyring didn't answer, so the lock is still on. Try again.": "De sleutelbos van deze telefoon antwoordde niet, dus de vergrendeling staat nog aan. Probeer het opnieuw.",
+"What this phone kept to check your PIN with is gone, so no PIN can be checked. Your PIN isn't wrong. \"Forgot PIN?\" starts over.": "Wat deze telefoon bewaarde om je pincode mee te controleren is weg, dus geen enkele pincode kan nog worden gecontroleerd. Je pincode is niet fout. Met \"Pincode vergeten?\" begin je opnieuw.",
+"This phone's keyring didn't answer, so the PIN couldn't be checked. Try again.": "De sleutelbos van deze telefoon antwoordde niet, dus de pincode kon niet worden gecontroleerd. Probeer het opnieuw.",
 "#{old} → #{new}": "#{old} → #{new}",
 "#{tag} (and its sub-tags) is taken out of the text of {n} memo. The memo itself stays. The change syncs to your server like any edit.": "#{tag} (en de subtags) wordt uit de tekst van {n} memo gehaald. De memo zelf blijft. De wijziging wordt zoals elke bewerking met je server gesynchroniseerd.",
 "#{tag} (and its sub-tags) is taken out of the text of {n} memos. The memos themselves stay. The change syncs to your server like any edit.": "#{tag} (en de subtags) wordt uit de tekst van {n} memo's gehaald. De memo's zelf blijven. De wijziging wordt zoals elke bewerking met je server gesynchroniseerd.",
