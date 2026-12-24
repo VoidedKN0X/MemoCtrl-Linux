@@ -149,13 +149,13 @@ fn view_dialog(win: &Window, existing: Option<SavedView>, done: Rc<dyn Fn()>) {
     error.set_visible(false);
     col.append(&error);
     let d = adw::AlertDialog::new(Some(if existing.is_none() { t("New view") } else { t("Change view") }), None);
+    // Stays over a lock (window.rs, unlocked): it saves to the account that is open then.
+    d.set_widget_name("saved-view");
     d.set_extra_child(Some(&col));
-    d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Save"))]);
-    d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
-    d.set_close_response("cancel");
+    let save = staying_buttons(&d, &col, t("Save"));
     let check = {
-        let (d, title, filter) = (d.clone(), title.clone(), filter.clone());
-        move || d.set_response_enabled("ok", !title.text().trim().is_empty() && !text_of(&filter).trim().is_empty())
+        let (save, title, filter) = (save.clone(), title.clone(), filter.clone());
+        move || save.set_sensitive(!title.text().trim().is_empty() && !text_of(&filter).trim().is_empty())
     };
     check();
     let check = Rc::new(check);
@@ -179,20 +179,17 @@ fn view_dialog(win: &Window, existing: Option<SavedView>, done: Rc<dyn Fn()>) {
         });
     }
     // The dialog stays open until the server accepted the view.
-    d.set_response_enabled("ok", !title.text().trim().is_empty());
     let saving = Rc::new(Cell::new(false));
-    d.connect_close_attempt(move |d| {
-        let _ = d;
-    });
-    let (w, d2) = (win.clone(), d.clone());
-    d.connect_response(Some("ok"), move |_, _| {
+    let d2 = d.downgrade();
+    save.connect_clicked(move |_| {
         if saving.get() {
             return;
         }
         let Some(s) = accounts::active() else { return };
+        // (Not greyed out meanwhile: the focus would jump to the name and select it.)
         saving.set(true);
         let (tl, fl) = (title.text().trim().to_string(), text_of(&filter).trim().to_string());
-        let (existing, done, error, d3, w2, saving2) = (existing.clone(), done.clone(), error.clone(), d2.clone(), w.clone(), saving.clone());
+        let (existing, done, error, d3, saving2) = (existing.clone(), done.clone(), error.clone(), d2.clone(), saving.clone());
         rt::spawn_local(async move {
             let r = s.remote().clone();
             let res = rt::run(async move {
@@ -204,11 +201,15 @@ fn view_dialog(win: &Window, existing: Option<SavedView>, done: Rc<dyn Fn()>) {
             .await;
             saving2.set(false);
             match res {
-                Ok(_) => done(),
+                Ok(_) => {
+                    if let Some(d) = d3.upgrade() {
+                        d.force_close();
+                    }
+                    done();
+                }
                 Err(e) => {
                     error.set_label(&e.message());
                     error.set_visible(true);
-                    d3.present(Some(w2.widget()));
                 }
             }
         });

@@ -195,6 +195,10 @@ fn main() -> glib::ExitCode {
 fn activate(app: &adw::Application, show: bool, pending: Option<ui::window::Pending>) {
     if let Some(w) = ui::window::Window::current() {
         if show {
+            // Locked before it's on the screen again, not once it is.
+            if data::lock::needs_unlock() {
+                w.show_lock();
+            }
             w.present();
         }
         if let Some(p) = pending {

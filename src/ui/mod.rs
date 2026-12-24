@@ -6,6 +6,7 @@ pub mod editor;
 pub mod explore;
 pub mod home;
 pub mod images;
+pub mod cover;
 pub mod lock;
 pub mod markdown;
 pub mod memos;

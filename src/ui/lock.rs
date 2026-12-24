@@ -11,6 +11,7 @@ use gtk::glib;
 use crate::data::lock::{self, PinResult, PIN_MAX, PIN_MIN};
 use crate::i18n::{f, t};
 use crate::rt;
+use crate::ui::cover::own;
 use crate::ui::widgets::*;
 use crate::ui::window::Window;
 
@@ -194,15 +195,11 @@ fn refused(r: PinResult) -> &'static str {
 
 /// The lock screen over the whole window, until the PIN or a fingerprint unlocks it.
 pub fn lock_screen(win: &Window) {
-    let page_cell: Rc<RefCell<Option<adw::NavigationPage>>> = Rc::new(RefCell::new(None));
     let done = {
-        let (w, pc) = (win.clone(), page_cell.clone());
+        let w = win.clone();
         Rc::new(move || {
             lock::unlocked();
-            let page = pc.borrow().clone();
-            if let Some(p) = page {
-                close_page(w.nav(), &p);
-            }
+            crate::ui::cover::hide(w.widget());
             w.unlocked();
         })
     };
@@ -258,13 +255,12 @@ pub fn lock_screen(win: &Window) {
         p.set_message(t("Not everything could be deleted, so the app lock stays on. Try again."), true);
     }
     let w = win.clone();
-    p.bottom.append(&flat(t("Forgot PIN?"), move |_| forgot(&w)));
+    let pc = pad_cell.clone();
+    p.bottom.append(&flat(t("Forgot PIN?"), move |_| forgot(&w, pc.borrow().clone())));
     if lock::lockout_remaining() > 0 {
         lockout_ticker(&p);
     }
-    let page = adw::NavigationPage::builder().title(t("Locked")).tag("lock").child(&scrolled(&p.root)).can_pop(false).build();
-    page_cell.replace(Some(page.clone()));
-    win.nav().push(&page);
+    crate::ui::cover::show(win.widget(), &scrolled(&p.root));
     p.root.grab_focus();
     if let Some(fp) = fingerprint {
         glib::idle_add_local_once(move || fp());
@@ -272,7 +268,7 @@ pub fn lock_screen(win: &Window) {
 }
 
 /// "Forgot PIN?": signs out of every account and deletes what MemoCtrl keeps on the phone.
-fn forgot(win: &Window) {
+fn forgot(win: &Window, pad: Option<Rc<Pad>>) {
     let w = win.clone();
     let mut body = t("The PIN can't be recovered, because it encrypts your server login. MemoCtrl will sign out of every account and delete the memos, pictures and drafts kept on this phone. Everything on your Memos server stays. Changes that haven't synced yet are lost.").to_string();
     if crate::data::accounts::accounts().iter().any(|a| a.is_local()) {
@@ -283,15 +279,17 @@ fn forgot(win: &Window) {
         body.push(' ');
         body.push_str(t("The client certificate is forgotten too."));
     }
-    confirm(win.widget(), t("Forgot your PIN?"), &body, t("Continue"), true, move || {
-        let w2 = w.clone();
-        confirm(w.widget(), t("Delete and reset?"), t("This can't be undone."), t("Delete and reset"), true, move || {
+    own(|| confirm(win.widget(), t("Forgot your PIN?"), &body, t("Continue"), true, move || {
+        let pad = pad.clone();
+        own(|| confirm(w.widget(), t("Delete and reset?"), t("This can't be undone."), t("Delete and reset"), true, move || {
             crate::data::ziptasks::cancel();
             // Everything is deleted at the next start, which is now (reset.rs).
             crate::data::reset::start();
-            w2.toast(t("Something went wrong"));
-        });
-    });
+            if let Some(p) = &pad {
+                p.set_message(t("Something went wrong"), true);
+            }
+        }));
+    }));
 }
 
 /// A PIN flow page: [steps] decides what happens with each PIN entered.

@@ -48,7 +48,8 @@ impl Window {
         let nav = adw::NavigationView::new();
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&nav));
-        let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(294).content(&toasts).build();
+        let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(294).build();
+        crate::ui::cover::install(&win, &toasts);
         // No text field takes the focus by itself (that pops up the phone's keyboard when a page
         // or tab opens): only after you touch the window or use its keys.
         {
@@ -302,7 +303,7 @@ impl Window {
     }
 
     pub fn show_lock(&self) {
-        if self.0.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("lock") {
+        if crate::ui::cover::shown(&self.0.win) {
             return;
         }
         self.run_before_lock();
@@ -318,6 +319,12 @@ impl Window {
         rt::spawn_local(async move {
             rt::run(accounts::on_unlocked()).await;
             crate::bg::set_foreground(w.0.win.is_active());
+            // The pages are made again with the account opened anew. What was asked on an old one could
+            // no longer be done, so those questions go, unanswered; a saved view being written stays.
+            for d in w.0.win.dialogs().iter::<adw::Dialog>().flatten().filter(|d| d.widget_name() != "saved-view").collect::<Vec<_>>() {
+                d.set_visible(false);
+                d.force_close();
+            }
             w.session_changed();
         });
     }
