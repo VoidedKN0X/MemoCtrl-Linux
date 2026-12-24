@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.17 (2026-12-24)
+
+The x on an attachment in the editor removes it again; it opened the file instead. A new memo has the cursor in it once its page is there, so you can type straight away; sometimes it wasn't. With the app lock on, opening the menu of a text field no longer locks the app. Text fields have a name for screen readers.
+
 ## v1.0.16 (2026-12-24)
 
 "Add a reaction" and "Link a memo" open at their full height: before, only the first row of reactions was in sight.
