@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.18" date="2026-12-24">
+      <description>
+        <p>Security: while MemoCtrl is locked, open menus and windows are hidden too. The window for a saved view stays open while your server checks it; after a slow answer it no longer responded.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.18</url>
+    </release>
     <release version="1.0.17" date="2026-12-24">
       <description>
         <p>The x on an attachment in the editor removes it again; it opened the file instead. A new memo has the cursor in it once its page is there, so you can type straight away; sometimes it wasn't. With the app lock on, opening the menu of a text field no longer locks the app. Text fields have a name for screen readers.</p>

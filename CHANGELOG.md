@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.18 (2026-12-24)
+
+Security: while MemoCtrl is locked, open menus and windows are hidden too. The window for a saved view stays open while your server checks it; after a slow answer it no longer responded.
+
 ## v1.0.17 (2026-12-24)
 
 The x on an attachment in the editor removes it again; it opened the file instead. A new memo has the cursor in it once its page is there, so you can type straight away; sometimes it wasn't. With the app lock on, opening the menu of a text field no longer locks the app. Text fields have a name for screen readers.
