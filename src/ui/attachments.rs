@@ -164,6 +164,12 @@ pub fn attachment_chips(list: &[ResourceEntity], on_remove: Option<Rc<dyn Fn(&Re
         }
         let btn = gtk::Button::builder().child(&row).css_classes(["flat"]).build();
         btn.set_tooltip_text(Some(if audio { t("Play") } else { t("Attachment") }));
+        // A button takes the tap on its way in, so before the remove button inside it: its turn comes after.
+        for c in btn.observe_controllers().iter::<glib::Object>().flatten() {
+            if let Ok(g) = c.downcast::<gtk::GestureClick>() {
+                g.set_propagation_phase(gtk::PropagationPhase::Bubble);
+            }
+        }
         let res = r.clone();
         let (ic2, spin2) = (ic.clone(), spin.clone());
         btn.connect_clicked(move |b| {

@@ -18,6 +18,7 @@ use crate::ui::window::Window;
 pub fn view(win: &Window) -> gtk::Widget {
     let col = vbox(0);
     let entry = gtk::SearchEntry::builder().placeholder_text(t("Search your memos")).margin_start(20).margin_end(20).margin_bottom(8).build();
+    entry.update_property(&[gtk::accessible::Property::Label(t("Search your memos"))]);
     col.append(&entry);
     let stack = gtk::Stack::new();
     stack.set_vexpand(true);

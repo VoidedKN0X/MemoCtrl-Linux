@@ -243,6 +243,7 @@ fn show(win: &Window, root: &gtk::Box, id: &str, visibility: Visibility, archive
     } else {
         let row = hbox(6);
         let entry = gtk::Entry::builder().placeholder_text(t("Write a comment")).hexpand(true).text(draft.borrow().as_str()).sensitive(!busy.get()).build();
+        entry.update_property(&[gtk::accessible::Property::Label(t("Write a comment"))]);
         let send = gtk::Button::builder().icon_name("mail-send-symbolic").css_classes(["flat", "circular"]).tooltip_text(t("Send comment")).sensitive(!draft.borrow().trim().is_empty()).build();
         {
             let (send, draft) = (send.clone(), draft.clone());
@@ -329,6 +330,7 @@ fn link_picker(win: &Window, exclude: Vec<String>, on: impl Fn(String) + 'static
     col.set_margin_end(16);
     col.set_margin_bottom(16);
     let search = gtk::SearchEntry::builder().placeholder_text(t("Search your memos")).build();
+    search.update_property(&[gtk::accessible::Property::Label(t("Search your memos"))]);
     col.append(&search);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
     col.append(&list);

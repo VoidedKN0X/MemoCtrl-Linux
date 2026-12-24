@@ -248,6 +248,7 @@ pub fn pick_certificate(win: &Window, done: Option<Rc<dyn Fn(String)>>) {
             return;
         }
         let pass = gtk::PasswordEntry::builder().activates_default(true).show_peek_icon(true).build();
+        pass.update_property(&[gtk::accessible::Property::Label(t("Certificate password"))]);
         let d = adw::AlertDialog::new(Some(t("Certificate password")), Some(t("Leave empty if the file has no password.")));
         d.set_extra_child(Some(&pass));
         d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Use"))]);

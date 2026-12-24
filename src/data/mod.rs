@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 pub mod accounts;
+pub mod away;
 pub mod backup;
 pub mod certs;
 pub mod db;

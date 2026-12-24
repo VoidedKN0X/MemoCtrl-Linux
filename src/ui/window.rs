@@ -100,8 +100,10 @@ impl Window {
                 accounts::try_now();
                 if lock::needs_unlock() {
                     me.show_lock();
+                    lock::here();
                     return;
                 }
+                lock::here();
                 crate::bg::set_foreground(true);
                 // A sync every time you come back to the app.
                 accounts::sync_in_background();
