@@ -307,6 +307,8 @@ impl Window {
             return;
         }
         self.run_before_lock();
+        // (The lock isn't a page: a memo's page doesn't stop its sound by itself.)
+        crate::ui::attachments::stop_audio();
         lock::lock();
         crate::bg::set_foreground(false);
         self.0.shown.replace(None);
