@@ -1,4 +1,5 @@
 {
+"The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.": "Der Server hat diese Änderung an eine andere Adresse weitergeleitet ({host}), sie wurde also nicht ausgeführt. Prüfe die Serveradresse in MemoCtrl.",
 "Your memos can't be opened now": "Deine Memos können gerade nicht geöffnet werden",
 "This phone's keyring isn't answering, and it keeps the key to your memos and your sign-in. Nothing is lost: MemoCtrl goes on by itself when the keyring answers.": "Der Schlüsselbund dieses Telefons antwortet nicht, und er bewahrt den Schlüssel zu deinen Memos und deine Anmeldung auf. Nichts ist verloren: MemoCtrl macht von selbst weiter, sobald der Schlüsselbund antwortet.",
 "Try again": "Erneut versuchen",

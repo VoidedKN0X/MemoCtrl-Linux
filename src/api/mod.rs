@@ -180,14 +180,29 @@ pub fn same_origin(url: &str, host: &str) -> bool {
 
 /// The client certificate (PEM: key and certificate chain) every server connection offers, if any.
 static CLIENT_CERT: RwLock<Option<String>> = RwLock::new(None);
-static CLIENTS: RwLock<Option<(reqwest::Client, reqwest::Client)>> = RwLock::new(None);
+static CLIENTS: RwLock<Option<Clients>> = RwLock::new(None);
+
+#[derive(Clone)]
+struct Clients {
+    api: reqwest::Client,
+    changes: reqwest::Client,
+    files: reqwest::Client,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum For {
+    Api,
+    /// Everything that isn't a GET.
+    Changes,
+    Files,
+}
 
 pub fn set_client_certificate(pem: Option<String>) {
     *CLIENT_CERT.write().unwrap() = pem;
     *CLIENTS.write().unwrap() = None;
 }
 
-fn build(api: bool) -> reqwest::Client {
+fn build(what: For) -> reqwest::Client {
     let mut b = reqwest::Client::builder()
         .use_rustls_tls()
         .user_agent(concat!("MemoCtrl/", env!("CARGO_PKG_VERSION"), " (Linux)"))
@@ -204,8 +219,12 @@ fn build(api: bool) -> reqwest::Client {
                 return a.error(format!("{REFUSED_MARK}{}", f("Blocked an unencrypted (HTTP) connection to {host}", &[("host", &host)])));
             }
             // API calls (with the token, and memos as their body) never go on to another server.
-            if api && !same_server(&hop, &original) {
+            if what != For::Files && !same_server(&hop, &original) {
                 return a.error(format!("{REFUSED_MARK}{}", f("Refused to send this request on to another server ({host})", &[("host", &host)])));
+            }
+            // After 301, 302 or 303 a change goes on as a GET: its "200 OK" would only say that the page is there.
+            if what == For::Changes && !matches!(a.status().as_u16(), 307 | 308) {
+                return a.error(format!("{REFUSED_MARK}{}", f("The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.", &[("host", &host)])));
             }
             a.follow()
         }));
@@ -217,23 +236,23 @@ fn build(api: bool) -> reqwest::Client {
     b.build().expect("HTTP client")
 }
 
-fn clients() -> (reqwest::Client, reqwest::Client) {
+fn clients() -> Clients {
     if let Some(c) = CLIENTS.read().unwrap().clone() {
         return c;
     }
-    let c = (build(true), build(false));
+    let c = Clients { api: build(For::Api), changes: build(For::Changes), files: build(For::Files) };
     *CLIENTS.write().unwrap() = Some(c.clone());
     c
 }
 
-/// For requests to the Memos API.
+/// For requests to the Memos API. ([fetch_with_headers] sends the changes with a client of their own.)
 pub fn http() -> reqwest::Client {
-    clients().0
+    clients().api
 }
 
 /// For pictures and files (GET only; a redirect to another server never carries the token).
 pub fn http_files() -> reqwest::Client {
-    clients().1
+    clients().files
 }
 
 /// Refuses plain HTTP to an address the user didn't choose.
@@ -256,7 +275,9 @@ struct ErrorBody {
 pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String, reqwest::header::HeaderMap)> {
     let req = req.build().map_err(from_reqwest)?;
     check_cleartext(req.url())?;
-    let resp = http().execute(req).await.map_err(from_reqwest)?;
+    let c = clients();
+    let client = if matches!(*req.method(), reqwest::Method::GET | reqwest::Method::HEAD) { c.api } else { c.changes };
+    let resp = client.execute(req).await.map_err(from_reqwest)?;
     let status = resp.status();
     let headers = resp.headers().clone();
     let text = resp.text().await.map_err(from_reqwest)?;
@@ -615,5 +636,52 @@ mod live {
                 assert_eq!(revoked.is_ok(), r.current_user().await.is_err());
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod redirect_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// A server on this computer that sends "/old" on to "/new" with [status], and says yes there; and the requests it got.
+    fn moved(status: u16) -> (String, Arc<Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (at, seen) = (l.local_addr().unwrap(), Arc::new(Mutex::new(vec![])));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut b = [0u8; 4096];
+                let n = c.read(&mut b).unwrap_or(0);
+                let line = String::from_utf8_lossy(&b[..n]).lines().next().unwrap_or("").replace(" HTTP/1.1", "");
+                let head = if line.ends_with("/old") { format!("{status} Moved\r\nLocation: /new") } else { "200 OK".into() };
+                log.lock().unwrap().push(line);
+                let _ = write!(c, "HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let base = format!("http://{at}");
+        allow_cleartext(&base);
+        (base, seen)
+    }
+
+    #[tokio::test]
+    async fn a_change_that_would_go_on_as_a_get_isnt_done() {
+        use reqwest::Method;
+        for status in [301, 302, 303] {
+            for m in [Method::DELETE, Method::POST, Method::PUT, Method::PATCH] {
+                let (base, seen) = moved(status);
+                let e = fetch_text(http().request(m.clone(), format!("{base}/old"))).await.unwrap_err();
+                assert!(matches!(&e, ApiError::Network(t) if t.contains("(127.0.0.1), so it wasn't carried out")), "{status} {m}: {e:?}");
+                // Sent once, and nothing went on.
+                assert_eq!(*seen.lock().unwrap(), [format!("{m} /old")]);
+            }
+        }
+        // With 307 and 308 the change itself goes on, and what is only read may always go on.
+        for (status, m) in [(307, Method::DELETE), (308, Method::DELETE), (302, Method::GET)] {
+            let (base, seen) = moved(status);
+            assert!(fetch_text(http().request(m.clone(), format!("{base}/old"))).await.is_ok());
+            assert_eq!(*seen.lock().unwrap(), [format!("{m} /old"), format!("{m} /new")]);
+        }
     }
 }

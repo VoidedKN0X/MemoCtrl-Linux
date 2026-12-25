@@ -1,4 +1,5 @@
 {
+"The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.": "Le serveur a renvoyé cette modification vers une autre adresse ({host}), elle n'a donc pas été effectuée. Vérifiez l'adresse du serveur dans MemoCtrl.",
  "Certificate password": "Mot de passe du certificat",
  "Checking…": "Vérification…",
  "Copied": "Copié",

@@ -448,7 +448,7 @@ fn a_damaged_file_without_a_lock_is_kept() {
     assert!(!l.settle(None, false));
     assert_eq!((l.status(), d.keyed().status(), kept(&d)), (Start::Open, Start::Open, vec![HALF.to_string()]));
     assert!(intact::take_notice(&d.0) && l.lost());
-    assert!(!intact::take_notice(&d.0));
+    assert!(!d.0.join("unreadable.notice").exists());
     // Later starts neither lose it nor keep more.
     assert!(!d.keyed().settle(None, false));
     assert_eq!(kept(&d).len(), 1);

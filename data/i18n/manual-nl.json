@@ -1,4 +1,5 @@
 {
+"The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.": "De server stuurde deze wijziging door naar een ander adres ({host}), dus ze is niet uitgevoerd. Controleer het serveradres in MemoCtrl.",
  "#{old} → #{new}": "#{old} → #{new}",
  "Certificate password": "Wachtwoord van het certificaat",
  "Checking…": "Controleren…",
