@@ -11,6 +11,7 @@ pub mod guard;
 // (Shared files: each app uses the part it needs.)
 #[allow(dead_code)]
 pub mod intact;
+pub mod later;
 pub mod lock;
 #[allow(dead_code)]
 pub mod lockstate;

@@ -76,7 +76,11 @@ pub fn read(path: &Path) -> Read {
         return lost();
     }
     if !is_sealed(&bytes) {
-        if let Some(k) = key() {
+        let k = key();
+        if k.is_none() {
+            super::later::later(super::db::seal_now);
+        }
+        if let Some(k) = k {
             let sealed = seal(&k, &bytes);
             // Only a copy that opens again takes the ordinary file's place.
             if open(&k, &sealed).as_deref() == Some(&bytes[..]) {
@@ -94,12 +98,20 @@ pub fn read(path: &Path) -> Read {
     }
 }
 
+/// The keyring gives the data key (now).
+pub fn has_key() -> bool {
+    key().is_some()
+}
+
 /// Replaces [path] with [plain], sealed (as it is without a keyring). Callers don't call this after
 /// [Read::Locked].
 pub fn write(path: &Path, plain: &[u8]) -> std::io::Result<()> {
     match key() {
         Some(k) => intact::write(path, &seal(&k, plain)),
-        None => intact::write(path, plain),
+        None => {
+            super::later::later(super::db::seal_now);
+            intact::write(path, plain)
+        }
     }
 }
 

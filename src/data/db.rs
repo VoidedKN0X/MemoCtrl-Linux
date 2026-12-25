@@ -181,8 +181,25 @@ fn announce_now() {
     crate::events::send(crate::events::Event::Db);
 }
 
+/// The file is encrypted when it's still an ordinary one and the keyring answers. False: not yet.
+pub fn seal_now() -> bool {
+    match super::intact::bytes(&path()) {
+        Ok(Some(b)) if !b.is_empty() && !sealed::is_sealed(&b) => {}
+        _ => return true,
+    }
+    if !sealed::has_key() || !readable() {
+        return false;
+    }
+    DIRTY.store(true, Ordering::SeqCst);
+    flush();
+    !DIRTY.load(Ordering::SeqCst)
+}
+
 /// Writes the memos to disk now, if anything changed.
 pub fn flush() {
+    // (One at a time: an older state is never written over a newer one.)
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _g = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     if !DIRTY.swap(false, Ordering::SeqCst) {
         return;
     }

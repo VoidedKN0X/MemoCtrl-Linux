@@ -133,7 +133,10 @@ fn main() -> glib::ExitCode {
         bg::start(app);
         data::openwith::apply(data::prefs::load().open_with);
     });
-    app.connect_shutdown(|_| data::db::flush());
+    app.connect_shutdown(|_| {
+        data::db::flush();
+        data::later::last_try(data::db::seal_now);
+    });
     // The .desktop action (Android's "New memo" shortcut) and files or text shared with MemoCtrl.
     app.connect_command_line(|app, cl| {
         let args: Vec<String> = cl.arguments().iter().skip(1).map(|a| a.to_string_lossy().to_string()).collect();
