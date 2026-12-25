@@ -10,6 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use super::intact::{self, State};
 use super::sealed;
 use crate::api::{Location, Visibility};
 
@@ -73,20 +74,17 @@ impl ResourceEntity {
 }
 
 /// A memo or attachment that was sent to the server without knowing yet whether it arrived. Kept
-/// until the answer is known, so that it's looked up before it's sent again (times are the phone's).
+/// until the answer is known, so that it's looked up before it's sent again.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Sent {
-    pub first: i64,
-    pub last: i64,
-    /// Of a memo: a hash of the text, and the visibility, date and attachments sent.
+    /// The id the app chose for it on the server: only what carries it can be this one.
+    pub id: String,
+    /// Of a memo: hashes of what was sent (text, visibility and attachments), one for every attempt that differed.
     #[serde(default)]
-    pub text: String,
+    pub texts: Vec<String>,
+    /// The server said that this id is in use.
     #[serde(default)]
-    pub visibility: Visibility,
-    #[serde(default)]
-    pub date: i64,
-    #[serde(default)]
-    pub files: Vec<String>,
+    pub taken: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -94,8 +92,22 @@ pub struct Sent {
 struct Store {
     memos: HashMap<String, MemoEntity>,
     resources: HashMap<String, ResourceEntity>,
-    /// By the memo's or attachment's own id on the phone.
+    /// By the memo's or attachment's own id on the phone. (1.0.19 kept something else under "sent",
+    /// without an id: those are read as not known, and never matched by their text.)
+    #[serde(rename = "sent_ids")]
     sent: HashMap<String, Sent>,
+    /// Changed memos of which attachments may be missing here, because not everything in the file could be
+    /// read. They don't replace what the server has: both stay.
+    doubt: std::collections::HashSet<String>,
+}
+
+/// The memos in the (opened) file at [path]. What can't be read costs only itself, and a copy is kept.
+fn parse(path: &std::path::Path, bytes: &[u8]) -> (Store, State) {
+    let (mut s, state) = intact::parse::<Store>(path, bytes);
+    if state.suspect() {
+        s.doubt = changed_memos(&s).map(|m| m.identifier.clone()).collect();
+    }
+    (s, state)
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
@@ -125,7 +137,14 @@ fn with<T>(f: impl FnOnce(&mut Store) -> T) -> T {
     if g.is_none() {
         // Sealed at rest ([sealed]); a file from before 1.0.8 is read as it is and sealed in place.
         *g = Some(match sealed::read(&path()) {
-            sealed::Read::Data(b) => serde_json::from_slice(&b).unwrap_or_default(),
+            sealed::Read::Data(b) => match parse(&path(), &b) {
+                // No copy could be made: nothing is written over the file.
+                (_, State::Untouchable) => return f(&mut Store::default()),
+                (s, state) => {
+                    DIRTY.fetch_or(state == State::Damaged, Ordering::SeqCst);
+                    s
+                }
+            },
             sealed::Read::Missing => Store::default(),
             // Not remembered: read again next time, and nothing is written over the file ([flush]).
             sealed::Read::Locked => return f(&mut Store::default()),
@@ -259,7 +278,8 @@ pub fn delete_memo(id: &str) {
 }
 
 fn forget_gone(s: &mut Store) {
-    let Store { memos, resources, sent } = s;
+    let Store { memos, resources, sent, doubt } = s;
+    doubt.retain(|id| memos.contains_key(id));
     sent.retain(|id, _| memos.contains_key(id) || resources.contains_key(id));
 }
 
@@ -267,18 +287,60 @@ pub fn sent(id: &str) -> Option<Sent> {
     with(|s| s.sent.get(id).cloned())
 }
 
-/// About to be sent. The first time stays when the same was sent before.
-pub fn record_sent(id: &str, mut new: Sent) {
-    with(|s| {
-        if let Some(old) = s.sent.get(id) {
-            let same = Sent { first: new.first, last: new.last, ..old.clone() } == new;
-            if same {
-                new.first = old.first;
-            }
+/// About to be sent: returns the id to send it with, the same one as at an earlier attempt.
+pub fn record_sent(id: &str, text: &str) -> String {
+    let own = with(|s| {
+        let x = s.sent.entry(id.into()).or_insert_with(|| Sent { id: crate::api::new_id(), ..Default::default() });
+        if !text.is_empty() && !x.texts.iter().any(|t| t == text) {
+            x.texts.push(text.into());
         }
-        s.sent.insert(id.into(), new);
+        x.id.clone()
     });
     changed(false);
+    own
+}
+
+pub fn sent_is_taken(id: &str) {
+    with(|s| {
+        if let Some(x) = s.sent.get_mut(id) {
+            x.taken = true;
+        }
+    });
+    changed(false);
+}
+
+/// Whether attachments of this changed memo may be missing here.
+pub fn in_doubt(id: &str) -> bool {
+    with(|s| s.doubt.contains(id))
+}
+
+/// It has been dealt with.
+pub fn no_doubt(id: &str) {
+    if with(|s| s.doubt.remove(id)) {
+        changed(false);
+    }
+}
+
+/// The number of a "without a server" account whose memos are here while no account has it any more
+/// (the list of accounts couldn't be read).
+pub fn local_account_without_owner(known: &[String]) -> Option<String> {
+    let start = format!("memos:{}:", crate::api::LOCAL_HOST);
+    with(|s| s.memos.values().map(|m| &m.account_key).find(|k| k.starts_with(&start) && !known.contains(k)).map(|k| k[start.len()..].to_string()))
+}
+
+/// For tests: these rows of [account] couldn't be read.
+#[cfg(test)]
+pub fn lose(account: &str, memo: impl Fn(&str) -> bool, file: impl Fn(&ResourceEntity) -> bool) {
+    with(|s| {
+        s.memos.retain(|id, _| !memo(id));
+        s.resources.retain(|_, r| !file(r));
+        let d = changed_memos(s).filter(|m| m.account_key == account).map(|m| m.identifier.clone()).collect::<Vec<_>>();
+        s.doubt.extend(d);
+    });
+}
+
+fn changed_memos(s: &Store) -> impl Iterator<Item = &MemoEntity> {
+    s.memos.values().filter(|m| m.needs_sync && m.remote_id.is_some() && !m.is_deleted)
 }
 
 pub fn forget_sent(id: &str) {
@@ -389,11 +451,6 @@ pub fn attach_resource(r: &ResourceEntity, memo_id: &str, account: &str) {
 }
 
 /// Records that an attachment reached the server. None when it was removed while uploading.
-/// Whether a server attachment is already one of the phone's.
-pub fn knows_file(account: &str, remote_id: &str) -> bool {
-    with(|s| s.resources.values().any(|r| r.account_key == account && r.remote_id.as_deref() == Some(remote_id)))
-}
-
 pub fn record_upload(id: &str, account: &str, remote_id: &str, uri: &str) -> Option<ResourceEntity> {
     let mut cur = get_resource(id, account)?;
     cur.local_uri = cur.local_uri.clone().or(Some(cur.uri.clone()));
@@ -409,4 +466,67 @@ pub fn delete_resource(id: &str) {
         s.sent.remove(id);
     });
     changed(true);
+}
+
+#[cfg(test)]
+mod reading {
+    use super::*;
+
+    /// A store as a version wrote it, from today's own rows with that version's extra part.
+    fn file(sent: Option<serde_json::Value>) -> Vec<u8> {
+        let mut s = Store::default();
+        for (id, text) in [("m1", "waiting"), ("m2", "with a file")] {
+            s.memos.insert(id.into(), MemoEntity { identifier: id.into(), remote_id: None, account_key: "a".into(), content: text.into(), date: 1, visibility: Visibility::Private, pinned: false, archived: false, needs_sync: true, is_deleted: false, last_modified: 5, last_synced_at: None, location: None, resources: vec![] });
+        }
+        s.resources.insert("r1".into(), ResourceEntity { identifier: "r1".into(), remote_id: None, account_key: "a".into(), date: 1, filename: "a.txt".into(), uri: "file:///a".into(), local_uri: None, mime_type: None, memo_id: Some("m2".into()) });
+        let mut v = serde_json::to_value(&s).unwrap();
+        v.as_object_mut().unwrap().remove("sent_ids");
+        if let Some(x) = sent {
+            v["sent"] = x;
+        }
+        serde_json::to_vec(&v).unwrap()
+    }
+
+    #[test]
+    fn files_of_earlier_versions() {
+        // 1.0.19: a memo and an attachment sent without an answer.
+        let old = serde_json::json!({
+            "m1": {"first": 1, "last": 2, "text": "0a", "visibility": "PRIVATE", "date": 1, "files": []},
+            "r1": {"first": 1, "last": 2, "text": "", "visibility": "PRIVATE", "date": 0, "files": []},
+        });
+        for b in [file(None), file(Some(old))] {
+            let (s, state) = parse(std::path::Path::new("/nowhere/memos.json"), &b);
+            assert_eq!(state, State::Good);
+            assert_eq!((s.memos.len(), s.resources.len(), s.sent.len()), (2, 1, 0));
+            assert!(s.memos.values().all(|m| m.needs_sync && m.remote_id.is_none()));
+            assert_eq!(s.resources["r1"].memo_id.as_deref(), Some("m2"));
+        }
+    }
+
+    #[test]
+    fn one_row_that_cannot_be_read_costs_only_itself() {
+        let mut v: serde_json::Value = serde_json::from_slice(&file(None)).unwrap();
+        v["memos"]["m1"]["date"] = serde_json::json!("tomorrow");
+        v["resources"]["r1"]["filename"] = serde_json::json!(5);
+        v["memos"]["m2"]["remote_id"] = serde_json::json!("memos/x");
+        let d = std::env::temp_dir().join(format!("memoctrl-rows-{}", crate::util::uuid()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("memos.json");
+        let b = serde_json::to_vec(&v).unwrap();
+        std::fs::write(&p, &b).unwrap();
+        let (s, state) = parse(&p, &b);
+        assert_eq!((state, s.memos.len(), s.resources.len()), (State::Damaged, 1, 0));
+        // Its attachment is lost here: it doesn't replace what the server has.
+        assert!(s.doubt.contains("m2") && !intact::complete(&p));
+        // Cut off halfway: nothing to read, and the file is kept too.
+        let half = &b[..b.len() / 2];
+        std::fs::write(&p, half).unwrap();
+        assert_eq!(parse(&p, half).0.memos.len(), 0);
+        assert_eq!(std::fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".unreadable-")).count(), 2);
+        // Something is there that can't be read as a file: not "missing".
+        std::fs::remove_file(&p).unwrap();
+        std::fs::create_dir(&p).unwrap();
+        assert_eq!(sealed::read(&p), sealed::Read::Locked);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

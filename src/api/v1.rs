@@ -3,6 +3,7 @@
 //! "api/…" from Memos 26.10 on. Up to 0.26 a filter names the writer by number, and 0.25 signs in with a
 //! session cookie.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use base64::Engine;
@@ -80,9 +81,6 @@ struct V1Attachment {
     external_link: Option<String>,
     #[serde(rename = "type")]
     kind: Option<String>,
-    /// A number written as text (int64 in the server's JSON).
-    size: Option<serde_json::Value>,
-    memo: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -559,7 +557,7 @@ impl MemosV1 {
         Ok((self.with_creators(p.memos.into_iter().filter(|m| !is_comment(m)).collect()).await, next))
     }
 
-    pub async fn create_memo(&self, content: &str, visibility: Visibility, resources: &[String], created_at: Option<i64>, location: Option<Location>) -> Result<RemoteMemo> {
+    pub async fn create_memo(&self, id: &str, content: &str, visibility: Visibility, resources: &[String], created_at: Option<i64>, location: Option<Location>) -> Result<RemoteMemo> {
         let mut body = json!({
             "content": content,
             "visibility": visibility.api(),
@@ -571,7 +569,13 @@ impl MemosV1 {
         if let Some(l) = location {
             body["location"] = serde_json::to_value(l).unwrap_or_default();
         }
-        let m: V1Memo = self.routed(false, || fetch_json(self.req(reqwest::Method::POST, self.api("memos")).json(&body))).await?;
+        let m: V1Memo = self
+            .routed(false, || {
+                let mut u = self.api("memos");
+                u.query_pairs_mut().append_pair("memoId", id);
+                fetch_json(self.req(reqwest::Method::POST, u).json(&body))
+            })
+            .await?;
         let made = self.convert(m);
         // Memos 0.25 gives a new memo the time it arrives; its own time is set afterwards.
         if let Some(c) = created_at.filter(|c| (made.date - c).abs() >= 1000) {
@@ -641,7 +645,7 @@ impl MemosV1 {
 
     /// The JSON body Memos expects for a new attachment, `{"filename", "type", "content": base64, "memo"}`,
     /// streamed straight from the file so large attachments never sit in memory as one string.
-    pub async fn create_resource(&self, filename: &str, mime: Option<&str>, path: &std::path::Path, memo_remote_id: Option<&str>) -> Result<RemoteResource> {
+    pub async fn create_resource(&self, id: &str, filename: &str, mime: Option<&str>, path: &std::path::Path, memo_remote_id: Option<&str>) -> Result<RemoteResource> {
         let prefix = format!("{{\"filename\":{},\"type\":{},\"content\":\"", json!(filename), json!(mime.unwrap_or("application/octet-stream")));
         let suffix = match memo_remote_id {
             Some(m) => format!("\",\"memo\":{}}}", json!(name_of(m))),
@@ -655,46 +659,12 @@ impl MemosV1 {
                 let (prefix, suffix) = (prefix.clone(), suffix.clone());
                 let stream = async_stream(path, prefix, suffix);
                 let body = reqwest::Body::wrap_stream(stream);
-                fetch_json(self.req(reqwest::Method::POST, self.api("attachments")).header("Content-Type", "application/json; charset=utf-8").header("Content-Length", total).body(body))
+                let mut u = self.api("attachments");
+                u.query_pairs_mut().append_pair("attachmentId", id);
+                fetch_json(self.req(reqwest::Method::POST, u).header("Content-Type", "application/json; charset=utf-8").header("Content-Length", total).body(body))
             })
             .await?;
         self.convert_attachment(&a).ok_or_else(|| ApiError::api(t("The server sent an attachment without a name, so MemoCtrl can't show it.")))
-    }
-
-    /// Every attachment of the user on the server.
-    pub async fn list_files(&self) -> Result<Vec<RemoteFile>> {
-        #[derive(Deserialize, Default)]
-        #[serde(default, rename_all = "camelCase")]
-        struct Page {
-            attachments: Vec<V1Attachment>,
-            next_page_token: Option<String>,
-        }
-        let mut out = vec![];
-        let mut token: Option<String> = None;
-        loop {
-            let p: Page = self
-                .routed(false, || {
-                    let mut u = self.api("attachments");
-                    u.query_pairs_mut().append_pair("pageSize", &PAGE_SIZE.to_string());
-                    if let Some(t) = &token {
-                        u.query_pairs_mut().append_pair("pageToken", t);
-                    }
-                    fetch_json(self.get(u))
-                })
-                .await?;
-            for a in &p.attachments {
-                let size = a.size.as_ref().and_then(|s| s.as_u64().or_else(|| s.as_str()?.parse().ok()));
-                if let Some(resource) = self.convert_attachment(a) {
-                    out.push(RemoteFile { resource, size, memo: a.memo.clone().filter(|m| !m.is_empty()) });
-                }
-            }
-            let next = non_empty(p.next_page_token);
-            // A server that keeps sending the same page would never end.
-            if next.is_none() || next == token || p.attachments.is_empty() {
-                return Ok(out);
-            }
-            token = next;
-        }
     }
 
     pub async fn delete_resource(&self, remote_id: &str) -> Result<()> {
@@ -836,6 +806,16 @@ impl MemosV1 {
     pub async fn get_memo(&self, remote_id: &str) -> Result<RemoteMemo> {
         let m: V1Memo = self.routed(false, || fetch_json(self.get(self.api(&format!("memos/{}", id_of(remote_id)))))).await?;
         Ok(self.with_creators(vec![m]).await.remove(0))
+    }
+
+    pub async fn made_memo(&self, id: &str) -> Result<RemoteMemo> {
+        let m: V1Memo = self.routed(false, || fetch_json(self.get(self.api(&format!("memos/{id}"))))).await?;
+        if id_of(&m.name) != id { Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?"))) } else { Ok(self.convert(m)) }
+    }
+
+    pub async fn made_file(&self, id: &str) -> Result<RemoteResource> {
+        let a: V1Attachment = self.routed(false, || fetch_json(self.get(self.api(&format!("attachments/{id}"))))).await?;
+        self.convert_attachment(&a).filter(|r| id_of(&r.remote_id) == id).ok_or_else(|| ApiError::api(t("Unexpected answer from the server. Is this a Memos server?")))
     }
 
     pub async fn list_comments(&self, id: &str) -> Result<Vec<RemoteMemo>> {

@@ -104,20 +104,18 @@ fn private_folders() {
 fn main() -> glib::ExitCode {
     private_folders();
     data::guard::harden_process();
+    data::lock::init();
     let _ = rt::rt();
     // "Forgot PIN?": what it started is finished before anything shows.
     data::reset::finish();
     // The app lock's state in the keyring and in the app's files are brought in line, off the start
     // path (it asks the keyring). A lock that was taken off by deleting a file comes back on.
     std::thread::spawn(|| {
-        if data::lock::reconcile() {
-            gtk::glib::MainContext::default().invoke(|| {
-                match ui::window::Window::current() {
-                    Some(w) => w.show_lock(),
-                    None => data::lock::lock(),
-                }
-            });
-        }
+        let settled = data::lock::reconcile();
+        gtk::glib::MainContext::default().invoke(move || {
+            data::prefs::repair();
+            lock_settled(settled);
+        });
     });
     gio::resources_register_include!("memoctrl.gresource").expect("bundled resources");
     let app = adw::Application::builder().application_id(app_id()).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
@@ -190,6 +188,27 @@ fn main() -> glib::ExitCode {
     });
     let args: Vec<String> = std::env::args().collect();
     app.run_with_args(&args)
+}
+
+/// What the keyring said about the app lock.
+pub fn lock_settled(s: data::lock::Settled) {
+    use data::lock::Settled;
+    match (s, ui::window::Window::current()) {
+        (Settled::Nothing, _) => {}
+        (Settled::TurnedOn, Some(w)) => {
+            if !ui::lock::answered(&w) {
+                w.show_lock();
+            }
+        }
+        (Settled::TurnedOn, None) => data::lock::lock(),
+        (Settled::Open, Some(w)) => {
+            ui::lock::answered(&w);
+        }
+        // Started for the background sync.
+        (Settled::Open, None) => {
+            rt::rt().spawn(data::accounts::on_unlocked());
+        }
+    }
 }
 
 fn activate(app: &adw::Application, show: bool, pending: Option<ui::window::Pending>) {

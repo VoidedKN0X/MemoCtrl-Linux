@@ -509,5 +509,15 @@
 "Not everything could be deleted, so the app lock stays on. Try again.": "Tout n'a pas pu être supprimé : le verrouillage reste actif. Réessayez.",
 "The client certificate is forgotten too.": "Le certificat client est oublié aussi.",
 "Signed out on this phone": "Déconnecté sur ce téléphone",
-"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Votre serveur a gardé le jeton d'accès de MemoCtrl. Pour y mettre fin, supprimez-le sur le site de votre serveur, dans les paramètres de votre compte."
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Votre serveur a gardé le jeton d'accès de MemoCtrl. Pour y mettre fin, supprimez-le sur le site de votre serveur, dans les paramètres de votre compte.",
+"Waiting for the keyring": "En attente du trousseau",
+"It isn't clear whether the app lock is on, because its file couldn't be read. This phone's keyring knows, and MemoCtrl goes on by itself as soon as it answers.": "Impossible de savoir si le verrouillage de l'appli est activé, car son fichier n'a pas pu être lu. Le trousseau de ce téléphone le sait, et MemoCtrl continue tout seul dès qu'il répond.",
+"Unlocked, but this couldn't be saved. Is this phone's storage full?": "Déverrouillé, mais cela n'a pas pu être enregistré. Le stockage de ce téléphone est-il plein ?",
+"Something couldn't be read": "Quelque chose n'a pas pu être lu",
+"Some memos or drafts on this phone couldn't be read. Nothing is deleted because of that on your server.": "Certains mémos ou brouillons sur ce téléphone n'ont pas pu être lus. Rien n'est supprimé sur votre serveur à cause de cela.",
+"Some settings or saved accounts on this phone couldn't be read. Those settings are as they were at first, and you may have to sign in again.": "Certains réglages ou comptes enregistrés sur ce téléphone n'ont pas pu être lus. Ces réglages sont revenus à leur état initial, et vous devrez peut-être vous reconnecter.",
+"MemoCtrl keeps what it couldn't read until you sign out.": "MemoCtrl garde ce qu'il n'a pas pu lire jusqu'à ce que vous vous déconnectiez.",
+"The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Le fichier du verrouillage de l'appli était endommagé, le verrouillage est donc désactivé. Définissez à nouveau un code PIN pour l'activer.",
+"Couldn't be saved": "Impossible d'enregistrer",
+"Nothing was deleted or signed out. Is this phone's storage full?": "Rien n'a été supprimé ni déconnecté. Le stockage de ce téléphone est-il plein ?"
 }

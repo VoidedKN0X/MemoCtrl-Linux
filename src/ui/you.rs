@@ -60,7 +60,7 @@ pub fn open_named(w: &Window, name: &str) {
         "signout-all" => rt::spawn_local(async move {
             for a in accounts::accounts() {
                 let k = a.key();
-                rt::run(async move { accounts::sign_out(&k).await }).await;
+                let _ = rt::run(async move { accounts::sign_out(&k).await }).await;
             }
         }),
         "server" => {
@@ -256,8 +256,14 @@ fn glib_escape(s: &str) -> String {
 fn sign_out(win: &Window, key: String) {
     let w = win.clone();
     rt::spawn_local(async move {
-        if let Some(kept) = rt::run(async move { accounts::sign_out(&key).await }).await {
-            info_dialog(w.widget(), t("Signed out on this phone"), &kept);
+        match rt::run(async move { accounts::sign_out(&key).await }).await {
+            Ok(None) => {}
+            Ok(Some(kept)) => {
+                info_dialog(w.widget(), t("Signed out on this phone"), &kept);
+            }
+            Err(()) => {
+                info_dialog(w.widget(), t("Couldn't be saved"), t("Nothing was deleted or signed out. Is this phone's storage full?"));
+            }
         }
     });
 }

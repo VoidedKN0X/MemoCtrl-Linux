@@ -137,27 +137,34 @@ fn path() -> PathBuf {
 fn with<T>(f: impl FnOnce(&mut Stored) -> T) -> T {
     let mut g = STORE.write().unwrap();
     if g.is_none() {
-        *g = Some(std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+        *g = Some(crate::data::intact::load(&path()));
     }
     f(g.as_mut().unwrap())
 }
 
 fn persist(list: Vec<Account>, active: Option<String>) {
-    with(|s| {
-        s.accounts = list;
-        s.active = active;
-        let p = path();
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
+    with(|s| *s = Stored { accounts: list, active });
+    let _ = with(|s| write(s));
+    crate::events::send(crate::events::Event::Session);
+}
+
+fn write(s: &Stored) -> bool {
+    serde_json::to_vec_pretty(s).is_ok_and(|j| crate::data::intact::write(&path(), &j).is_ok())
+}
+
+/// As [persist], but only when it is on the disk as well; else (its storage is full) nothing changes.
+#[must_use]
+fn persist_for_sure(accounts: Vec<Account>, active: Option<String>) -> bool {
+    let new = Stored { accounts, active };
+    let ok = with(|s| {
+        let ok = write(&new);
+        if ok {
+            *s = new;
         }
-        if let Ok(j) = serde_json::to_vec_pretty(s) {
-            let tmp = p.with_extension("tmp");
-            if std::fs::write(&tmp, j).is_ok() {
-                let _ = std::fs::rename(tmp, p);
-            }
-        }
+        ok
     });
     crate::events::send(crate::events::Event::Session);
+    ok
 }
 
 pub fn accounts() -> Vec<Account> {
@@ -665,7 +672,8 @@ pub async fn use_without_server() -> Account {
     let account = Account {
         host: api::LOCAL_HOST.into(),
         api: ServerApi::Local,
-        remote_identifier: crate::util::uuid(),
+        // (Memos from before, when the list of accounts couldn't be read, are there again.)
+        remote_identifier: db::local_account_without_owner(&accounts().iter().map(|a| a.key()).collect::<Vec<_>>()).unwrap_or_else(crate::util::uuid),
         display_name: t("On this phone").into(),
         start_date_epoch_second: crate::util::now_ms() / 1000,
         ..Default::default()
@@ -711,30 +719,25 @@ pub async fn switch_to(key: &str) {
     activate(&acc, None).await;
 }
 
-/// Signs out of [key] and deletes everything kept on the phone for it. A token the app made at
-/// password sign-in is revoked on the server too (when it can be reached).
+/// Signs out of [key] and deletes everything kept on the phone for it: on the phone first, also on the disk
+/// (Err when that isn't possible: then nothing changed), or the sign-in would be back at the next start.
+/// A token the app made at password sign-in is then revoked on the server too (when it can be reached).
 /// Gives the server's or MemoCtrl's words when the token may still work there.
-pub async fn sign_out(key: &str) -> Option<String> {
+pub async fn sign_out(key: &str) -> Result<Option<String>, ()> {
     let _g = OP.lock().await;
-    let mut kept = None;
-    if let Some(acc) = accounts().into_iter().find(|a| a.key() == key) {
-        if let (Some(id), Some(tok)) = (acc.token_id.clone(), token_of(key).await.ok().flatten()) {
-            let c = client_for(acc.api, &acc.host, Some(tok), &acc.remote_identifier, acc.server_version.clone());
-            if let Ok(Err(e @ ApiError::Api { .. })) = tokio::time::timeout(std::time::Duration::from_secs(5), c.revoke_token(&id)).await
-                && e.status() == 0
-            {
-                kept = Some(e.to_string());
-            }
-        }
-    }
+    let gone = accounts().into_iter().find(|a| a.key() == key);
+    let token = match &gone {
+        Some(a) if a.token_id.is_some() => token_of(key).await.ok().flatten(),
+        _ => None,
+    };
     let remaining: Vec<Account> = accounts().into_iter().filter(|a| a.key() != key).collect();
     let was_active = active().map(|s| s.account.key() == key).unwrap_or(false);
     let next = if was_active { remaining.first().cloned() } else { active().map(|s| s.account.clone()) };
+    if !persist_for_sure(remaining, next.as_ref().map(|a| a.key())) {
+        return Err(());
+    }
     if was_active {
         set_active(None);
-    }
-    persist(remaining, next.as_ref().map(|a| a.key()));
-    if was_active {
         if let Some(n) = &next {
             activate(n, None).await;
         }
@@ -743,7 +746,20 @@ pub async fn sign_out(key: &str) -> Option<String> {
     db::delete_account(key);
     files::delete_account_files(key);
     prefs::clear_draft(key);
-    kept
+    if accounts().is_empty() {
+        crate::data::forget_unreadable();
+    }
+    if let Some((acc, token)) = gone.zip(token)
+        && let Some(id) = acc.token_id.clone()
+    {
+        let c = client_for(acc.api, &acc.host, Some(token), &acc.remote_identifier, acc.server_version.clone());
+        if let Ok(Err(e @ ApiError::Api { .. })) = tokio::time::timeout(std::time::Duration::from_secs(5), c.revoke_token(&id)).await
+            && e.status() == 0
+        {
+            return Ok(Some(e.to_string()));
+        }
+    }
+    Ok(None)
 }
 
 fn replace_account(updated: Account) {

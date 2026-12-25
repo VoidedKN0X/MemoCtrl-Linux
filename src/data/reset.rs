@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::data::{accounts, certs, guard, lock};
 
 const MARKER: &str = "reset-started";
+/// The lock's own files (intact.rs): they go last.
+const KEEP: [&str; 5] = ["lock.json", "lock.json.copy", "lock.json.tries", "lock.json.writer", MARKER];
 /// The last try left something behind (the lock screen says so).
 static FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -81,6 +83,7 @@ pub fn finish() {
         FAILED.store(true, Ordering::SeqCst);
         return;
     }
+    super::forget_unreadable();
     test_kill("unlocked");
     let _ = std::fs::remove_file(dir().join(MARKER));
     sync_dir(&dir());
@@ -117,7 +120,7 @@ async fn erase() -> bool {
     }
     accounts::forget_all().await;
     certs::clear().await;
-    empty(&dir(), &["lock.json", MARKER]) & empty(&gtk::glib::user_config_dir().join("memoctrl"), &["settings.json"]) & empty(&gtk::glib::user_cache_dir().join("memoctrl"), &[])
+    empty(&dir(), &KEEP) & empty(&gtk::glib::user_config_dir().join("memoctrl"), &["settings.json"]) & empty(&gtk::glib::user_cache_dir().join("memoctrl"), &[])
 }
 
 #[cfg(test)]

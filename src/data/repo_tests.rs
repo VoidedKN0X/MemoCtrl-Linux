@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Answers that get lost on the way: a memo or attachment never ends up on the server twice, and two
-//! equal ones made on purpose stay two. The server is a small Memos 0.21 stand-in in this process.
+//! Answers that get lost on the way: a memo or attachment never ends up on the server twice, equal ones
+//! made on purpose or elsewhere stay apart, and nothing is overwritten. The server is a small Memos 0.26
+//! stand-in in this process.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -8,7 +9,7 @@ use std::net::{TcpListener, TcpStream};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::api::v0::MemosV0;
+use crate::api::v1::MemosV1;
 
 #[derive(Default)]
 struct Srv {
@@ -19,15 +20,27 @@ struct Srv {
     lose_memo: usize,
     drop_memo: usize,
     lose_file: usize,
-    fail_list: bool,
-    /// The server gives a new memo the time it arrives, whatever the app sends.
-    own_time: bool,
-    /// Its clock runs this far ahead (seconds).
-    ahead: i64,
-    no_date: bool,
+    fail_look: bool,
+    /// Up to Memos 0.25: the ids the app sends are ignored.
+    old: bool,
     creates: usize,
+    /// An id in use that nobody is shown, and a memo that arrives just before the next "create".
+    hidden: String,
+    late: Option<(String, String)>,
+    refused: usize,
 }
 type S = Arc<Mutex<Srv>>;
+
+fn time(s: i64) -> String {
+    gtk::glib::DateTime::from_unix_utc(s).unwrap().format("%Y-%m-%dT%H:%M:%SZ").unwrap().to_string()
+}
+
+/// A memo as the server keeps it. Every change gives it another update time.
+fn row(g: &mut Srv, id: &str, text: &str, visibility: &str) -> Value {
+    g.next += 1;
+    let at = time(now_ms() / 1000 + g.next);
+    json!({"name": format!("memos/{id}"), "creator": "users/1", "content": text, "visibility": visibility, "pinned": false, "state": "NORMAL", "createTime": at, "updateTime": at, "attachments": []})
+}
 
 fn serve(c: TcpStream, s: &S) -> Option<()> {
     let mut r = BufReader::new(c.try_clone().ok()?);
@@ -65,81 +78,100 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
     }
     let mut w = first.split_whitespace();
     let (method, path) = (w.next()?.to_string(), w.next()?.to_string());
+    let (path, query) = path.split_once('?').unwrap_or((&path, ""));
     let js: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let mut g = s.lock().unwrap();
-    let now = now_ms() / 1000 + g.ahead;
     let (mut code, mut lost) = (200, false);
-    let out = match (method.as_str(), path.as_str()) {
-        ("GET", "/api/v1/user/me") => json!({"id": 1, "createdTs": 1, "username": "alice", "userSettingList": []}),
-        ("GET", p) if p.starts_with("/api/v1/memo?") => {
-            if g.fail_list {
-                code = 500;
-            }
-            let row = if p.contains("ARCHIVED") { "ARCHIVED" } else { "NORMAL" };
-            json!(g.memos.iter().filter(|m| m["rowStatus"] == row).collect::<Vec<_>>())
+    let missing = json!({"code": 5, "message": "not found"});
+    let own_id = |g: &mut Srv, key: &str| {
+        g.next += 1;
+        let sent = query.split('&').find_map(|q| q.strip_prefix(key)).map(str::to_string);
+        assert!(sent.as_ref().is_some_and(|i| i.len() == 32 && i.bytes().all(|b| b.is_ascii_alphanumeric())), "{query}");
+        sent.filter(|_| !g.old).unwrap_or(format!("srv{}", g.next))
+    };
+    let rest = path.strip_prefix("/api/v1/").unwrap_or(path);
+    let out = match (method.as_str(), rest) {
+        ("GET", "instance/profile") => json!({"version": "0.26.0"}),
+        ("GET", "auth/me") => json!({"user": {"name": "users/1", "username": "alice", "role": "USER"}}),
+        ("GET", "memos") => {
+            let state = if query.contains("ARCHIVED") { "ARCHIVED" } else { "NORMAL" };
+            json!({"memos": g.memos.iter().filter(|m| m["state"] == state).collect::<Vec<_>>()})
         }
-        ("GET", "/api/v1/resource") => json!(g.files),
-        ("POST", "/api/v1/memo") => {
+        ("POST", "memos") => {
             g.creates += 1;
             if g.drop_memo > 0 {
                 g.drop_memo -= 1;
                 return None;
             }
-            g.next += 1;
-            let at = if g.own_time { now } else { js["createdTs"].as_i64().unwrap_or(now) };
-            let files: Vec<Value> = g.files.iter().filter(|f| js["resourceIdList"].as_array().is_some_and(|a| a.contains(&f["id"]))).cloned().collect();
-            let m = json!({"id": g.next, "createdTs": at, "updatedTs": now, "creatorId": 1, "content": js["content"], "pinned": false, "rowStatus": "NORMAL", "visibility": js["visibility"], "resourceList": files});
-            g.memos.push(m.clone());
-            lost = g.lose_memo > 0;
-            g.lose_memo = g.lose_memo.saturating_sub(1);
-            m
-        }
-        ("PATCH", p) => {
-            let id: i64 = p.rsplit('/').next()?.parse().ok()?;
-            let files: Vec<Value> = g.files.iter().filter(|f| js["resourceIdList"].as_array().is_some_and(|a| a.contains(&f["id"]))).cloned().collect();
-            let m = g.memos.iter_mut().find(|m| m["id"] == id)?;
-            for k in ["content", "visibility", "rowStatus"] {
-                if !js[k].is_null() {
-                    m[k] = js[k].clone();
-                }
+            if let Some((id, text)) = g.late.take() {
+                let m = row(&mut g, &id, &text, "PRIVATE");
+                g.memos.push(m);
             }
-            if !js["resourceIdList"].is_null() {
-                m["resourceList"] = json!(files);
+            let id = own_id(&mut g, "memoId=");
+            if id == g.hidden || g.memos.iter().any(|m| m["name"] == format!("memos/{id}")) {
+                code = 409;
+                g.refused += 1;
+                json!({"code": 6, "message": "memo already exists"})
+            } else {
+                let mut m = row(&mut g, &id, js["content"].as_str()?, js["visibility"].as_str()?);
+                m["createTime"] = js["createTime"].clone();
+                m["attachments"] = js["attachments"].as_array()?.iter().filter_map(|a| g.files.iter().find(|f| f["name"] == a["name"]).cloned()).collect();
+                g.memos.push(m.clone());
+                lost = g.lose_memo > 0;
+                g.lose_memo = g.lose_memo.saturating_sub(1);
+                m
             }
-            m["updatedTs"] = json!(now);
-            m.clone()
         }
-        ("POST", p) if p.ends_with("/organizer") => {
-            let id: i64 = p.split('/').nth(4)?.parse().ok()?;
-            let m = g.memos.iter_mut().find(|m| m["id"] == id)?;
-            m["pinned"] = js["pinned"].clone();
-            m.clone()
-        }
-        ("POST", "/api/v1/resource/blob") => {
-            g.next += 1;
-            let f = json!({"id": g.next, "createdTs": now, "filename": "a.txt", "type": "text/plain", "size": 5});
+        ("POST", "attachments") => {
+            let id = own_id(&mut g, "attachmentId=");
+            let f = json!({"name": format!("attachments/{id}"), "filename": js["filename"], "type": js["type"], "size": "5", "createTime": time(now_ms() / 1000)});
             g.files.push(f.clone());
             lost = g.lose_file > 0;
             g.lose_file = g.lose_file.saturating_sub(1);
             f
         }
+        ("GET", p) if g.fail_look && (p.starts_with("memos/") || p.starts_with("attachments/")) => {
+            code = 500;
+            json!({"message": "busy"})
+        }
+        ("GET", p) => match g.memos.iter().chain(&g.files).find(|m| m["name"] == p) {
+            Some(m) => m.clone(),
+            None => {
+                code = 404;
+                missing
+            }
+        },
+        ("PATCH", p) => {
+            g.next += 1;
+            let at = time(now_ms() / 1000 + g.next);
+            let files = g.files.clone();
+            let m = g.memos.iter_mut().find(|m| m["name"] == p)?;
+            for k in ["content", "visibility", "state", "pinned", "createTime"] {
+                if !js[k].is_null() {
+                    m[k] = js[k].clone();
+                }
+            }
+            if let Some(a) = js["attachments"].as_array() {
+                m["attachments"] = a.iter().filter_map(|a| files.iter().find(|f| f["name"] == a["name"]).cloned()).collect();
+            }
+            m["updateTime"] = json!(at);
+            m.clone()
+        }
         ("DELETE", p) => {
-            let id: i64 = p.rsplit('/').next()?.parse().ok()?;
-            g.memos.retain(|m| m["id"] != id);
-            json!(true)
+            g.memos.retain(|m| m["name"] != p);
+            json!({})
         }
         _ => {
             code = 404;
-            json!({"message": "not found"})
+            missing
         }
     };
     if lost {
         return None;
     }
-    let date = if g.no_date { String::new() } else { format!("Date: {}\r\n", gtk::glib::DateTime::from_unix_utc(now).unwrap().format("%a, %d %b %Y %H:%M:%S GMT").unwrap()) };
     let b = out.to_string();
     let mut c = c;
-    write!(c, "HTTP/1.1 {code} X\r\n{date}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).ok()
+    write!(c, "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).ok()
 }
 
 fn start() -> (S, Arc<Repo>) {
@@ -153,7 +185,7 @@ fn start() -> (S, Arc<Repo>) {
         }
     });
     crate::api::allow_cleartext(&url);
-    let repo = Repo::new(Remote::V0(MemosV0::new(&url, Some("t".into()))), format!("memos:{url}:1"), User::default());
+    let repo = Repo::new(Remote::V1(Arc::new(MemosV1::new(&url, Some("t".into()), "users/1", Some("0.26.0".into())))), format!("memos:{url}:1"), User::default());
     (s, repo)
 }
 
@@ -201,19 +233,20 @@ fn here(r: &Arc<Repo>) -> Vec<String> {
     v
 }
 
+fn push(r: &Arc<Repo>, id: &str) -> bool {
+    crate::rt::rt().block_on(r.push_local_memo(id, false))
+}
+
 #[test]
 fn a_lost_answer_makes_no_second_memo() {
-    for own_time in [false, true] {
-        let (s, r) = start();
-        s.lock().unwrap().own_time = own_time;
-        note(&r, "Buy bread");
-        s.lock().unwrap().lose_memo = 1;
-        assert!(!sync(&r));
-        assert!(sync(&r));
-        assert_eq!((texts(&s), here(&r)), (vec!["Buy bread".to_string()], vec!["Buy bread".to_string()]), "own time {own_time}");
-        assert_eq!(r.status().unsynced, 0);
-        assert!(sync(&r) && texts(&s).len() == 1);
-    }
+    let (s, r) = start();
+    note(&r, "Buy bread");
+    s.lock().unwrap().lose_memo = 1;
+    assert!(!sync(&r));
+    assert!(sync(&r));
+    assert_eq!((texts(&s), here(&r)), (vec!["Buy bread".to_string()], vec!["Buy bread".to_string()]));
+    assert_eq!(r.status().unsynced, 0);
+    assert!(sync(&r) && texts(&s).len() == 1);
 }
 
 #[test]
@@ -227,7 +260,7 @@ fn an_edit_after_the_lost_answer_updates_the_same_memo() {
         m.pinned = true;
     });
     // Autosave pushes the memo by itself, without a sync.
-    assert!(crate::rt::rt().block_on(r.push_local_memo(&id, false)));
+    assert!(push(&r, &id));
     assert_eq!(texts(&s), ["Buy bread and milk"]);
     assert!(sync(&r));
     assert_eq!((texts(&s).len(), here(&r).len()), (1, 1));
@@ -237,7 +270,6 @@ fn an_edit_after_the_lost_answer_updates_the_same_memo() {
 #[test]
 fn equal_notes_made_on_purpose_stay_two() {
     let (s, r) = start();
-    s.lock().unwrap().own_time = true;
     note(&r, "Water the plants");
     note(&r, "Water the plants");
     s.lock().unwrap().lose_memo = 2;
@@ -255,21 +287,52 @@ fn equal_notes_made_on_purpose_stay_two() {
     assert_eq!((texts(&s).len(), here(&r).len()), (4, 4));
 }
 
+/// The first attempt never arrives, and the very same is written on another device at that moment. What is
+/// typed here next must not end up in that one.
 #[test]
-fn an_older_or_other_memo_is_not_taken_for_it() {
-    let (s, r) = start();
-    let old = json!({"id": 900, "createdTs": now_ms() / 1000 - 90_000, "updatedTs": 1, "creatorId": 1, "content": "Buy bread", "pinned": false, "rowStatus": "NORMAL", "visibility": "PRIVATE", "resourceList": []});
-    note(&r, "Buy bread");
-    s.lock().unwrap().drop_memo = 1;
-    assert!(!sync(&r));
-    // Written on another device: long ago, and just now but public.
-    let mut public = old.clone();
-    public["id"] = json!(901);
-    public["createdTs"] = json!(now_ms() / 1000);
-    public["visibility"] = json!("PUBLIC");
-    s.lock().unwrap().memos.extend([old, public]);
-    assert!(sync(&r));
-    assert_eq!((texts(&s).len(), here(&r).len()), (3, 3));
+fn an_equal_memo_from_elsewhere_is_left_alone() {
+    for by_sync in [false, true] {
+        let (s, r) = start();
+        let id = note(&r, "Wi-Fi");
+        s.lock().unwrap().drop_memo = 1;
+        assert!(!sync(&r));
+        {
+            let mut g = s.lock().unwrap();
+            let m = row(&mut g, "elsewhere", "Wi-Fi", "PRIVATE");
+            g.memos.push(m);
+        }
+        edit(&r, &id, |m| m.content = "Wi-Fi of the neighbours".into());
+        assert!(if by_sync { sync(&r) } else { push(&r, &id) });
+        assert_eq!(texts(&s), ["Wi-Fi", "Wi-Fi of the neighbours"]);
+        assert!(sync(&r));
+        assert_eq!(here(&r), ["Wi-Fi", "Wi-Fi of the neighbours"]);
+    }
+}
+
+/// It arrived, and was changed there before the phone knew: a conflict like any other, both stay.
+#[test]
+fn changed_on_the_server_before_it_was_known() {
+    for (by_sync, edited) in [(false, true), (true, true), (true, false), (false, false)] {
+        let (s, r) = start();
+        let id = note(&r, "List");
+        s.lock().unwrap().lose_memo = 1;
+        assert!(!sync(&r));
+        {
+            let mut g = s.lock().unwrap();
+            g.memos[0]["content"] = json!("List: eggs");
+            g.memos[0]["updateTime"] = json!(time(now_ms() / 1000 + 99));
+        }
+        if edited {
+            edit(&r, &id, |m| m.content = "List: flour".into());
+        }
+        assert!(if by_sync { sync(&r) } else { push(&r, &id) });
+        assert!(sync(&r));
+        let both = ["List", if edited { "List: flour" } else { "List" }][1];
+        let mut want = vec![both.to_string(), "List: eggs".to_string()];
+        want.sort();
+        assert_eq!((texts(&s), here(&r)), (want.clone(), want), "sync {by_sync}, edited {edited}");
+        assert_eq!(r.status().unsynced, 0);
+    }
 }
 
 #[test]
@@ -278,27 +341,57 @@ fn an_unanswered_look_up_creates_nothing() {
     let id = note(&r, "Buy bread");
     s.lock().unwrap().lose_memo = 1;
     assert!(!sync(&r));
-    s.lock().unwrap().fail_list = true;
-    assert!(!crate::rt::rt().block_on(r.push_local_memo(&id, false)));
+    s.lock().unwrap().fail_look = true;
+    assert!(!push(&r, &id));
     assert_eq!(s.lock().unwrap().creates, 1);
-    s.lock().unwrap().fail_list = false;
+    s.lock().unwrap().fail_look = false;
     assert!(sync(&r));
     assert_eq!((texts(&s).len(), here(&r).len()), (1, 1));
 }
 
+/// The first attempt is only slow: it lands between the look-up and the second attempt, which the server
+/// refuses with "already exists". That isn't "wasn't done": it's looked up at the next one.
 #[test]
-fn a_server_with_another_clock() {
+fn already_exists() {
     let (s, r) = start();
-    {
-        let mut g = s.lock().unwrap();
-        g.own_time = true;
-        g.ahead = 86_400;
-    }
-    note(&r, "Buy bread");
+    let id = note(&r, "Buy bread");
+    s.lock().unwrap().drop_memo = 1;
+    assert!(!push(&r, &id));
+    let own = db::sent(&id).unwrap().id;
+    s.lock().unwrap().late = Some((own.clone(), "Buy bread".into()));
+    assert!(!push(&r, &id));
+    assert_eq!((s.lock().unwrap().refused, db::sent(&id).unwrap().id == own), (1, true));
+    assert!(push(&r, &id) && sync(&r));
+    assert_eq!((texts(&s), here(&r).len()), (vec!["Buy bread".to_string()], 1));
+    assert_eq!(s.lock().unwrap().memos[0]["name"], format!("memos/{own}"));
+}
+
+/// In use by something that can't be seen: the memo still gets there, under a new id.
+#[test]
+fn an_id_that_is_in_use() {
+    let (s, r) = start();
+    let id = note(&r, "Buy bread");
+    s.lock().unwrap().drop_memo = 1;
+    assert!(!push(&r, &id));
+    s.lock().unwrap().hidden = db::sent(&id).unwrap().id;
+    assert!(!push(&r, &id));
+    assert_eq!(s.lock().unwrap().refused, 1);
+    assert!(push(&r, &id));
+    assert_eq!((texts(&s), r.status().unsynced), (vec!["Buy bread".to_string()], 0));
+}
+
+/// Up to Memos 0.25 the server has ids of its own: sent again, and at worst there are two.
+#[test]
+fn an_older_server_keeps_everything() {
+    let (s, r) = start();
+    s.lock().unwrap().old = true;
+    let id = note(&r, "Buy bread");
     s.lock().unwrap().lose_memo = 1;
-    assert!(!sync(&r));
+    assert!(!push(&r, &id));
+    edit(&r, &id, |m| m.content = "Buy bread and milk".into());
+    assert!(push(&r, &id));
     assert!(sync(&r));
-    assert_eq!((texts(&s).len(), here(&r).len()), (1, 1));
+    assert_eq!((texts(&s), here(&r).len()), (vec!["Buy bread".to_string(), "Buy bread and milk".to_string()], 2));
 }
 
 /// A file next to a memo, as if it had been picked while offline.
@@ -322,7 +415,7 @@ fn an_attachment_whose_answer_got_lost() {
     assert!(!sync(&r) && !sync(&r) && sync(&r));
     let count = |s: &S| {
         let g = s.lock().unwrap();
-        (g.memos.len(), g.files.len(), g.memos[0]["resourceList"].as_array().unwrap().len())
+        (g.memos.len(), g.files.len(), g.memos[0]["attachments"].as_array().unwrap().len())
     };
     assert_eq!(count(&s), (1, 1, 1));
     assert_eq!((here(&r).len(), db::memo_resources(&id, &r.account_key).len()), (1, 1));
@@ -346,4 +439,40 @@ fn deleted_before_the_answer_was_known() {
     assert!(sync(&r));
     // In doubt nothing goes from the server: it's a memo again, once.
     assert_eq!((texts(&s).len(), here(&r).len()), (1, 1));
+}
+
+/// Rows of memos.json that couldn't be read are gone on the phone only: nothing on the server is deleted or
+/// written over because of them.
+#[test]
+fn a_sync_after_rows_were_lost() {
+    let (s, r) = start();
+    let (untouched, changed, edited_elsewhere) = (note(&r, "Untouched"), note(&r, "Changed"), note(&r, "Plain"));
+    for id in [&untouched, &changed] {
+        file(&r, id);
+    }
+    assert!(sync(&r));
+    let before = s.lock().unwrap().memos.clone();
+    assert_eq!(before.iter().filter(|m| m["attachments"].as_array().unwrap().len() == 1).count(), 2);
+    edit(&r, &changed, |m| (m.content, m.needs_sync) = ("Changed here".into(), true));
+    // Lost: one memo's row, and the attachments of the others.
+    db::lose(&r.account_key, |m| m == edited_elsewhere, |r| r.memo_id.as_deref() == Some(&changed) || r.memo_id.as_deref() == Some(&untouched));
+    // The change can't go to the server by itself: that would take the attachment away there.
+    assert!(push(&r, &changed));
+    assert_eq!(s.lock().unwrap().memos, before);
+    for _ in 0..2 {
+        assert!(sync(&r));
+        let g = s.lock().unwrap();
+        for m in &before {
+            assert!(g.memos.contains(m), "{m}");
+        }
+        assert_eq!(g.memos.len(), 4, "the change is a memo of its own");
+    }
+    let mut t = here(&r);
+    t.sort();
+    assert_eq!(t, ["Changed", "Changed here", "Plain", "Untouched"]);
+    assert_eq!(db::memo_resources(&untouched, &r.account_key).len(), 1);
+    // From now on a change goes there as always.
+    edit(&r, &untouched, |m| (m.content, m.needs_sync) = ("Changed later".into(), true));
+    assert!(sync(&r));
+    assert_eq!(s.lock().unwrap().memos.len(), 4);
 }

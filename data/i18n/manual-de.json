@@ -31,5 +31,15 @@
 "Something went wrong": "Etwas ist schiefgelaufen",
 "The client certificate is forgotten too.": "Das Client-Zertifikat wird ebenfalls vergessen.",
 "Signed out on this phone": "Auf diesem Telefon abgemeldet",
-"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Dein Server hat das Zugriffstoken von MemoCtrl behalten. Um es zu beenden, lösche es auf der Website deines Servers in den Einstellungen deines Kontos."
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Dein Server hat das Zugriffstoken von MemoCtrl behalten. Um es zu beenden, lösche es auf der Website deines Servers in den Einstellungen deines Kontos.",
+"Waiting for the keyring": "Warten auf den Schlüsselbund",
+"It isn't clear whether the app lock is on, because its file couldn't be read. This phone's keyring knows, and MemoCtrl goes on by itself as soon as it answers.": "Es ist unklar, ob die App-Sperre an ist, weil ihre Datei nicht gelesen werden konnte. Der Schlüsselbund dieses Telefons weiß es, und MemoCtrl macht von selbst weiter, sobald er antwortet.",
+"Unlocked, but this couldn't be saved. Is this phone's storage full?": "Entsperrt, aber das konnte nicht gespeichert werden. Ist der Speicher dieses Telefons voll?",
+"Something couldn't be read": "Etwas konnte nicht gelesen werden",
+"Some memos or drafts on this phone couldn't be read. Nothing is deleted because of that on your server.": "Einige Memos oder Entwürfe auf diesem Telefon konnten nicht gelesen werden. Auf deinem Server wird deshalb nichts gelöscht.",
+"Some settings or saved accounts on this phone couldn't be read. Those settings are as they were at first, and you may have to sign in again.": "Einige Einstellungen oder gespeicherte Konten auf diesem Telefon konnten nicht gelesen werden. Diese Einstellungen sind wieder wie am Anfang, und vielleicht musst du dich neu anmelden.",
+"MemoCtrl keeps what it couldn't read until you sign out.": "MemoCtrl behält, was nicht gelesen werden konnte, bis du dich abmeldest.",
+"The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Die Datei der App-Sperre war beschädigt, deshalb ist die App-Sperre jetzt aus. Lege wieder eine PIN fest, um sie einzuschalten.",
+"Couldn't be saved": "Konnte nicht gespeichert werden",
+"Nothing was deleted or signed out. Is this phone's storage full?": "Es wurde nichts gelöscht oder abgemeldet. Ist der Speicher dieses Telefons voll?"
 }

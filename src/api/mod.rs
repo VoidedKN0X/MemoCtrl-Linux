@@ -6,7 +6,7 @@ pub mod models;
 pub mod v0;
 pub mod v1;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Mutex, RwLock};
 
 use serde::de::DeserializeOwned;
@@ -29,6 +29,20 @@ pub enum ApiError {
     Network(String),
     /// Anything else, with its message.
     Other(String),
+}
+
+/// A new id in the form Memos takes: letters and digits, at most 32.
+pub fn new_id() -> String {
+    crate::util::uuid().replace('-', "")
+}
+
+/// What was looked up by id: "not found" is an answer too.
+fn found<T>(r: Result<T>) -> Result<Option<T>> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if e.status() == 404 => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 impl ApiError {
@@ -237,31 +251,6 @@ struct ErrorBody {
     error: Option<String>,
 }
 
-/// How far each server's clock runs ahead of the phone's (ms), from its last answer.
-static CLOCKS: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
-
-/// None when the server doesn't say what time it is.
-pub fn clock_ahead(host: &str) -> Option<i64> {
-    let u = reqwest::Url::parse(host).ok()?;
-    CLOCKS.lock().unwrap().as_ref()?.get(&origin(&u)).copied()
-}
-
-/// "Fri, 25 Dec 2026 02:01:09 GMT" in ms.
-fn http_date(s: &str) -> Option<i64> {
-    let w: Vec<&str> = s.split_whitespace().collect();
-    let [_, day, month, year, time, "GMT"] = w[..] else { return None };
-    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|m| *m == month)? + 1;
-    crate::util::parse_rfc3339(&format!("{year}-{month:02}-{day:0>2}T{time}Z"))
-}
-
-#[cfg(test)]
-#[test]
-fn reads_the_date_header() {
-    assert_eq!(http_date("Thu, 01 Jan 1970 00:01:00 GMT"), Some(60_000));
-    assert_eq!(http_date("Fri, 25 Dec 2026 02:01:09 GMT"), crate::util::parse_rfc3339("2026-12-25T02:01:09Z"));
-    assert_eq!(http_date("yesterday"), None);
-}
-
 /// Runs [req] and returns the answer's text and headers. Error answers become [ApiError::Api] with
 /// the server's own message when it sent one.
 pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String, reqwest::header::HeaderMap)> {
@@ -270,9 +259,6 @@ pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String,
     let resp = http().execute(req).await.map_err(from_reqwest)?;
     let status = resp.status();
     let headers = resp.headers().clone();
-    if let Some(at) = headers.get("date").and_then(|d| d.to_str().ok()).and_then(http_date) {
-        CLOCKS.lock().unwrap().get_or_insert_with(HashMap::new).insert(origin(resp.url()), at - crate::util::now_ms());
-    }
     let text = resp.text().await.map_err(from_reqwest)?;
     if !status.is_success() {
         let msg = serde_json::from_str::<ErrorBody>(&text).ok().and_then(|b| b.message.or(b.error)).filter(|m| !m.trim().is_empty());
@@ -361,21 +347,6 @@ impl Remote {
             Remote::Local => Ok(vec![]),
         }
     }
-    pub async fn list_files(&self) -> Result<Vec<RemoteFile>> {
-        match self {
-            Remote::V0(r) => r.list_files().await,
-            Remote::V1(r) => r.list_files().await,
-            Remote::Local => Ok(vec![]),
-        }
-    }
-    /// How far the server's clock runs ahead of the phone's (ms), when it said so.
-    pub fn clock_ahead(&self) -> Option<i64> {
-        match self {
-            Remote::V0(r) => clock_ahead(&r.host),
-            Remote::V1(r) => clock_ahead(&r.host),
-            Remote::Local => None,
-        }
-    }
     pub async fn list_archived_memos(&self) -> Result<Vec<RemoteMemo>> {
         match self {
             Remote::V0(r) => r.list(true).await,
@@ -390,10 +361,26 @@ impl Remote {
             Remote::Local => none(),
         }
     }
-    pub async fn create_memo(&self, content: &str, visibility: Visibility, resources: &[String], created_at: Option<i64>, location: Option<Location>) -> Result<RemoteMemo> {
+    /// The memo or attachment made under the app's own [id] (see create_memo), None when there is none.
+    /// Memos before 0.22 only hands out ids of its own.
+    pub async fn made_memo(&self, id: &str) -> Result<Option<RemoteMemo>> {
+        match self {
+            Remote::V1(r) => found(r.made_memo(id).await),
+            _ => Ok(None),
+        }
+    }
+    pub async fn made_file(&self, id: &str) -> Result<Option<RemoteResource>> {
+        match self {
+            Remote::V1(r) => found(r.made_file(id).await),
+            _ => Ok(None),
+        }
+    }
+    /// [id] becomes the memo's id on the server, which refuses a second one with it (409). Servers up to
+    /// Memos 0.25 don't know it and choose their own.
+    pub async fn create_memo(&self, id: &str, content: &str, visibility: Visibility, resources: &[String], created_at: Option<i64>, location: Option<Location>) -> Result<RemoteMemo> {
         match self {
             Remote::V0(r) => r.create_memo(content, visibility, resources, created_at).await,
-            Remote::V1(r) => r.create_memo(content, visibility, resources, created_at, location).await,
+            Remote::V1(r) => r.create_memo(id, content, visibility, resources, created_at, location).await,
             Remote::Local => none(),
         }
     }
@@ -411,10 +398,10 @@ impl Remote {
             Remote::Local => none(),
         }
     }
-    pub async fn create_resource(&self, filename: &str, mime: Option<&str>, path: &std::path::Path, memo_remote_id: Option<&str>) -> Result<RemoteResource> {
+    pub async fn create_resource(&self, id: &str, filename: &str, mime: Option<&str>, path: &std::path::Path, memo_remote_id: Option<&str>) -> Result<RemoteResource> {
         match self {
             Remote::V0(r) => r.create_resource(filename, mime, path).await,
-            Remote::V1(r) => r.create_resource(filename, mime, path, memo_remote_id).await,
+            Remote::V1(r) => r.create_resource(id, filename, mime, path, memo_remote_id).await,
             Remote::Local => none(),
         }
     }
@@ -560,9 +547,9 @@ mod live {
             println!("user {} {:?}", u.name, u.default_visibility);
             let tmp = std::env::temp_dir().join("memoctrl-test.txt");
             std::fs::write(&tmp, b"hello attachment").unwrap();
-            let att = r.create_resource("hello.txt", Some("text/plain"), &tmp, None).await.expect("attachment");
+            let att = r.create_resource(&new_id(), "hello.txt", Some("text/plain"), &tmp, None).await.expect("attachment");
             println!("attachment {} {}", att.remote_id, att.uri);
-            let m = r.create_memo("Hello #test from **MemoCtrl**\n- [ ] task", Visibility::Protected, &[att.remote_id.clone()], Some(1_700_000_000_000), Some(Location { placeholder: "Gent".into(), latitude: 51.05, longitude: 3.72 })).await.expect("create");
+            let m = r.create_memo(&new_id(), "Hello #test from **MemoCtrl**\n- [ ] task", Visibility::Protected, &[att.remote_id.clone()], Some(1_700_000_000_000), Some(Location { placeholder: "Gent".into(), latitude: 51.05, longitude: 3.72 })).await.expect("create");
             println!("memo {} date {} res {}", m.remote_id, m.date, m.resources.len());
             assert_eq!(m.resources.len(), 1);
             assert_eq!(m.date, 1_700_000_000_000);
@@ -571,7 +558,7 @@ mod live {
             assert!(up.pinned && up.location.is_none() && up.content == "Changed #test");
             let list = r.list_memos().await.expect("list");
             assert!(list.iter().any(|x| x.remote_id == m.remote_id && x.date == 1_700_000_000_000));
-            let other = r.create_memo("Second", Visibility::Private, &[], None, None).await.expect("second");
+            let other = r.create_memo(&new_id(), "Second", Visibility::Private, &[], None, None).await.expect("second");
             r.set_references(&m.remote_id, &[other.remote_id.clone()]).await.expect("refs");
             let rel = r.list_relations(&m.remote_id).await.expect("relations");
             println!("relations {}", rel.len());

@@ -140,15 +140,6 @@ pub struct RemoteResource {
     pub mime_type: Option<String>,
 }
 
-/// A file in the server's own list of attachments.
-#[derive(Clone, Debug)]
-pub struct RemoteFile {
-    pub resource: RemoteResource,
-    pub size: Option<u64>,
-    /// The memo it belongs to, when it has one.
-    pub memo: Option<String>,
-}
-
 /// An access token the server made for the app. [id] is what revokes it later.
 #[derive(Clone, Debug)]
 pub struct IssuedToken {

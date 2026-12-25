@@ -41,5 +41,15 @@
 "Something went wrong": "Er ging iets mis",
 "The client certificate is forgotten too.": "Het clientcertificaat wordt ook vergeten.",
 "Signed out on this phone": "Afgemeld op deze telefoon",
-"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Je server heeft het toegangstoken van MemoCtrl bewaard. Verwijder het op de website van je server, in de instellingen van je account, om het te beëindigen."
+"Your server kept MemoCtrl's access token. To end it, delete it on your server's website, in the settings of your account.": "Je server heeft het toegangstoken van MemoCtrl bewaard. Verwijder het op de website van je server, in de instellingen van je account, om het te beëindigen.",
+"Waiting for the keyring": "Wachten op de sleutelbos",
+"It isn't clear whether the app lock is on, because its file couldn't be read. This phone's keyring knows, and MemoCtrl goes on by itself as soon as it answers.": "Het is niet duidelijk of de app-vergrendeling aanstaat, omdat het bestand ervan niet gelezen kon worden. De sleutelbos van deze telefoon weet het, en MemoCtrl gaat vanzelf verder zodra die antwoordt.",
+"Unlocked, but this couldn't be saved. Is this phone's storage full?": "Ontgrendeld, maar dit kon niet worden opgeslagen. Is de opslag van deze telefoon vol?",
+"Something couldn't be read": "Iets kon niet worden gelezen",
+"Some memos or drafts on this phone couldn't be read. Nothing is deleted because of that on your server.": "Sommige memo's of concepten op deze telefoon konden niet worden gelezen. Op je server wordt daardoor niets verwijderd.",
+"Some settings or saved accounts on this phone couldn't be read. Those settings are as they were at first, and you may have to sign in again.": "Sommige instellingen of opgeslagen accounts op deze telefoon konden niet worden gelezen. Die instellingen staan weer zoals in het begin, en misschien moet je je opnieuw aanmelden.",
+"MemoCtrl keeps what it couldn't read until you sign out.": "MemoCtrl bewaart wat niet gelezen kon worden tot je je afmeldt.",
+"The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Het bestand van de app-vergrendeling was beschadigd, dus de app-vergrendeling staat nu uit. Stel opnieuw een pincode in om ze aan te zetten.",
+"Couldn't be saved": "Kon niet worden opgeslagen",
+"Nothing was deleted or signed out. Is this phone's storage full?": "Er is niets verwijderd of afgemeld. Is de opslag van deze telefoon vol?"
 }

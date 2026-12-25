@@ -10,14 +10,15 @@
 //! - Without a keyring, files are written as before (private to you, mode 0600).
 //! - A sealed file is never written over while it can't be opened: when the keyring can't be
 //!   reached, [read] says [Read::Locked] and the caller writes nothing; when the keyring answers
-//!   but its key doesn't open the file (the key is gone, or the file is damaged), the file is moved
-//!   aside as `<name>.unreadable` and a new one starts.
-//! - Every write goes through a temporary file, a sync and a rename.
+//!   but its key doesn't open the file (the key is gone, or the file is damaged), a copy of the file
+//!   is kept (intact.rs) and a new one starts; not in the run that had to make the key.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use rand::RngCore;
+
+use super::intact::{self, State};
 
 pub const MAGIC: &[u8] = b"MEMOCTRL-REST1";
 const IV: usize = 12;
@@ -26,7 +27,7 @@ const TAG: usize = 16;
 /// What [read] found.
 #[derive(Debug, PartialEq)]
 pub enum Read {
-    /// No file (or one that couldn't be opened, now moved aside).
+    /// No file (or one that couldn't be opened: a copy of it is kept).
     Missing,
     Data(Vec<u8>),
     /// Sealed, and the keyring can't be reached right now: nothing may be written in its place.
@@ -59,46 +60,27 @@ pub fn open(key: &[u8; 32], sealed: &[u8]) -> Option<Vec<u8>> {
     cipher.decrypt(&nonce, Payload { msg: &body[IV..], aad: MAGIC }).ok()
 }
 
-fn sibling(path: &Path, suffix: &str) -> PathBuf {
-    path.with_file_name(format!("{}{suffix}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file")))
-}
-
-/// Replaces [path] in one step with [bytes], readable only by you.
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
-    if let Some(d) = path.parent() {
-        if !d.exists() {
-            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d)?;
-        }
-    }
-    let tmp = sibling(path, ".tmp");
-    let r = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-        // A leftover from an older version keeps its mode on open: make it private too.
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if r.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    r
-}
-
 /// Reads [path]. An ordinary file is sealed in place when the keyring answers (the move from
 /// earlier versions); see the rules at the top for a sealed file that can't be opened.
 pub fn read(path: &Path) -> Read {
-    let Ok(bytes) = std::fs::read(path) else { return Read::Missing };
+    let bytes = match intact::bytes(path) {
+        Ok(Some(b)) => b,
+        Ok(None) => return Read::Missing,
+        // It's there, but can't be read right now: no reason to start a new one over it.
+        Err(_) => return Read::Locked,
+    };
+    // (A key made only now opens nothing from before: the keyring may be another one than before. This run
+    // leaves the file alone then.)
+    let lost = || if !new_key() && intact::damaged(path) == State::Damaged { Read::Missing } else { Read::Locked };
+    if bytes.is_empty() {
+        return lost();
+    }
     if !is_sealed(&bytes) {
-        if !bytes.is_empty() {
-            if let Some(k) = key() {
-                let sealed = seal(&k, &bytes);
-                // Only a copy that opens again takes the ordinary file's place.
-                if open(&k, &sealed).as_deref() == Some(&bytes[..]) {
-                    let _ = write_atomic(path, &sealed);
-                }
+        if let Some(k) = key() {
+            let sealed = seal(&k, &bytes);
+            // Only a copy that opens again takes the ordinary file's place.
+            if open(&k, &sealed).as_deref() == Some(&bytes[..]) {
+                let _ = intact::write(path, &sealed);
             }
         }
         return Read::Data(bytes);
@@ -108,14 +90,7 @@ pub fn read(path: &Path) -> Read {
     let Some(k) = key() else { return Read::Locked };
     match open(&k, &bytes) {
         Some(plain) => Read::Data(plain),
-        None => {
-            let mut aside = sibling(path, ".unreadable");
-            if aside.exists() {
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-                aside = sibling(path, &format!(".unreadable.{now}"));
-            }
-            if std::fs::rename(path, &aside).is_ok() { Read::Missing } else { Read::Locked }
-        }
+        None => lost(),
     }
 }
 
@@ -123,8 +98,8 @@ pub fn read(path: &Path) -> Read {
 /// [Read::Locked].
 pub fn write(path: &Path, plain: &[u8]) -> std::io::Result<()> {
     match key() {
-        Some(k) => write_atomic(path, &seal(&k, plain)),
-        None => write_atomic(path, plain),
+        Some(k) => intact::write(path, &seal(&k, plain)),
+        None => intact::write(path, plain),
     }
 }
 
@@ -135,6 +110,25 @@ thread_local! {
     /// The data key of the test that runs on this thread (None: no keyring). Unit tests never
     /// touch a real keyring.
     pub static TEST_KEY: std::cell::Cell<Option<[u8; 32]>> = const { std::cell::Cell::new(Some([7u8; 32])) };
+}
+
+/// The data key was made in this run.
+#[cfg(not(test))]
+static MADE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(not(test))]
+fn new_key() -> bool {
+    MADE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_MADE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn new_key() -> bool {
+    TEST_MADE.with(|m| m.get())
 }
 
 #[cfg(test)]
@@ -176,6 +170,7 @@ fn fetch_key() -> Option<[u8; 32]> {
         rand::thread_rng().fill_bytes(&mut k);
         let value = base64::engine::general_purpose::STANDARD.encode(k).into_bytes();
         keyring(crate::app_id(), "data-key", Secret::PutNew { label: "MemoCtrl data-key".into(), value }).await.ok()?;
+        MADE.store(true, std::sync::atomic::Ordering::SeqCst);
         // Only a key that reads back is used.
         read(keyring(crate::app_id(), "data-key", Secret::Get).await.ok()??)
     };
@@ -186,6 +181,8 @@ fn fetch_key() -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn dir(name: &str) -> PathBuf {
@@ -236,14 +233,21 @@ mod tests {
     }
 
     #[test]
-    fn a_file_the_key_cannot_open_is_set_aside_not_deleted() {
+    fn a_file_the_key_cannot_open_is_kept() {
         let d = dir("wrong");
         let p = d.join("memos.json");
         write(&p, b"old key").unwrap();
         let sealed = std::fs::read(&p).unwrap();
         TEST_KEY.with(|k| k.set(Some([8; 32])));
+        // A key made just now: the right one may still be there tomorrow.
+        TEST_MADE.with(|m| m.set(true));
+        assert_eq!(read(&p), Read::Locked);
+        assert!(intact::complete(&p) && std::fs::read(&p).unwrap() == sealed);
+        TEST_MADE.with(|m| m.set(false));
         assert_eq!(read(&p), Read::Missing);
-        assert_eq!(std::fs::read(d.join("memos.json.unreadable")).unwrap(), sealed);
+        let copy = std::fs::read_dir(&d).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("memos.json.unreadable-")).unwrap();
+        assert_eq!(std::fs::read(copy.path()).unwrap(), sealed);
+        assert!(!intact::complete(&p));
         TEST_KEY.with(|k| k.set(Some([7; 32])));
     }
 }

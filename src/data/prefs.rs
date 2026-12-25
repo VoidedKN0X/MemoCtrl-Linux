@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::api::Location;
+use crate::data::intact::{self, State};
+use crate::data::lock;
 
 /// Lock again after this many seconds away; -1 only when the app restarts.
 pub const LOCK_TIMEOUTS: [i64; 6] = [0, 60, 300, 900, 3600, -1];
@@ -31,7 +33,9 @@ pub struct Prefs {
     /// Save every change as you type, and sync it in the background.
     pub autosave: bool,
     pub search_includes_archived: bool,
-    pub app_lock: bool,
+    /// Whether the lock is on is in lock.json since 1.0.20 (lockstate.rs). Written here as well, for an
+    /// older version that may be installed again. None: these settings don't say.
+    pub app_lock: Option<bool>,
     pub app_lock_fingerprint: bool,
     pub lock_timeout: i64,
     /// Load pictures that memos link from other websites. Off: they show as a link instead.
@@ -63,7 +67,7 @@ impl Default for Prefs {
             edit_gesture: "NONE".into(),
             autosave: false,
             search_includes_archived: false,
-            app_lock: false,
+            app_lock: None,
             app_lock_fingerprint: false,
             lock_timeout: 0,
             external_images: false,
@@ -86,7 +90,7 @@ fn path() -> PathBuf {
 }
 
 pub fn load() -> Prefs {
-    let mut p: Prefs = std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut p: Prefs = intact::load(&path());
     if !LOCK_TIMEOUTS.contains(&p.lock_timeout) {
         p.lock_timeout = 0;
     }
@@ -99,19 +103,30 @@ pub fn load() -> Prefs {
     p
 }
 
-fn write_atomic(path: &PathBuf, bytes: &[u8]) {
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
+/// The app lock's switch as versions before 1.0.20 kept it here, and how the settings were found.
+pub fn lock_switch() -> (bool, State) {
+    let (p, state) = intact::load_checked::<Prefs>(&path());
+    match p.app_lock {
+        Some(on) => (on, state),
+        None => (false, if state.suspect() { state } else { State::Missing }),
     }
-    let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, bytes).is_ok() {
-        let _ = std::fs::rename(tmp, path);
+}
+
+/// Settings that could only partly be read are written again (the file as it was is kept, intact.rs).
+pub fn repair() {
+    if lock_switch().1 == State::Damaged {
+        update(|_| {});
     }
 }
 
 pub fn save(p: &Prefs) {
-    if let Ok(j) = serde_json::to_vec_pretty(p) {
-        write_atomic(&path(), &j);
+    // While it isn't known whether the lock is on, the switch can't be written either.
+    if lock::asking() {
+        return;
+    }
+    let p = Prefs { app_lock: Some(lock::enabled()), ..p.clone() };
+    if let Ok(j) = serde_json::to_vec_pretty(&p) {
+        let _ = intact::write(&path(), &j);
     }
     crate::bg::settings_changed();
 }
@@ -157,12 +172,12 @@ fn drafts_path() -> PathBuf {
 }
 
 fn drafts() -> HashMap<String, Draft> {
-    std::fs::read(drafts_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    intact::load(&drafts_path())
 }
 
 fn save_drafts(d: &HashMap<String, Draft>) {
     if let Ok(j) = serde_json::to_vec(d) {
-        write_atomic(&drafts_path(), &j);
+        let _ = intact::write(&drafts_path(), &j);
     }
 }
 

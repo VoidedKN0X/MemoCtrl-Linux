@@ -9,6 +9,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 
+use crate::i18n::t;
 use crate::data::{accounts, lock};
 use crate::events::Event;
 use crate::rt;
@@ -33,6 +34,8 @@ struct Inner {
     /// What the main page was built for: (ready, active account key).
     shown: RefCell<Option<(bool, bool, Option<String>)>>,
     pending: RefCell<Option<Pending>>,
+    /// From unlocking until the old dialogs are closed: one that opens in between would go with them.
+    unlocking: Cell<bool>,
     /// The editor keeps what was typed when the app lock closes it.
     before_lock: RefCell<Option<Rc<dyn Fn()>>>,
     select_tab: RefCell<Option<Rc<dyn Fn(&str)>>>,
@@ -117,6 +120,7 @@ impl Window {
             listeners: RefCell::new(vec![]),
             shown: RefCell::new(None),
             pending: RefCell::new(None),
+            unlocking: Cell::new(false),
             before_lock: RefCell::new(None),
             select_tab: RefCell::new(None),
             db_queued: Cell::new(false),
@@ -297,9 +301,43 @@ impl Window {
             }
         };
         self.0.nav.replace(&[page]);
+        if state.0 && !state.1 {
+            self.tell_unread();
+        }
         if state.2.is_some() {
             self.run_pending();
         }
+    }
+
+    /// Something on the phone couldn't be read: said once (the files are kept, data/intact.rs).
+    fn tell_unread(&self) {
+        use crate::data::intact::{complete, take_notice};
+        let (data, config) = (glib::user_data_dir().join("memoctrl"), glib::user_config_dir().join("memoctrl"));
+        // (Not behind the lock: what is open there closes when you unlock, and this is said only once.)
+        if lock::is_locked() || self.0.unlocking.get() {
+            return;
+        }
+        // (Both notes are taken.)
+        if !(take_notice(&data) | take_notice(&config)) {
+            return;
+        }
+        let mut text = vec![];
+        if lock::lost() {
+            text.push(t("The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on."));
+        }
+        if !complete(&data.join("memos.json")) || !complete(&data.join("drafts.json")) {
+            text.push(t("Some memos or drafts on this phone couldn't be read. Nothing is deleted because of that on your server."));
+        }
+        if !complete(&config.join("settings.json")) || !complete(&config.join("accounts.json")) {
+            text.push(t("Some settings or saved accounts on this phone couldn't be read. Those settings are as they were at first, and you may have to sign in again."));
+        }
+        if text.is_empty() {
+            return;
+        }
+        text.push(t("MemoCtrl keeps what it couldn't read until you sign out."));
+        let d = adw::AlertDialog::new(Some(t("Something couldn't be read")), Some(&text.join("\n\n")));
+        d.add_response("ok", t("OK"));
+        d.present(Some(&self.0.win));
     }
 
     pub fn show_lock(&self) {
@@ -318,6 +356,7 @@ impl Window {
     /// After unlocking: the logins are opened again, then the main page follows.
     pub fn unlocked(&self) {
         let w = self.clone();
+        self.0.unlocking.set(true);
         rt::spawn_local(async move {
             rt::run(accounts::on_unlocked()).await;
             crate::bg::set_foreground(w.0.win.is_active());
@@ -327,7 +366,9 @@ impl Window {
                 d.set_visible(false);
                 d.force_close();
             }
+            w.0.unlocking.set(false);
             w.session_changed();
+            w.tell_unread();
         });
     }
 
