@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.20 (2026-12-25)
+
+A new memo or an attached file whose answer from the server gets lost on the way is no longer sent twice: MemoCtrl gives each one its own number, and the server keeps it only once. That needs Memos 0.25.3 or newer; a server up to 0.25.2 can still get one extra copy after a lost answer. Memos that 1.0.19 or older sent without getting an answer can also appear twice, once, after this update: sync in 1.0.19 before updating to avoid that. A damaged file on this phone (memos, drafts, settings, accounts) is kept and you are told once, instead of the app starting over without a word. Signing out says so when it couldn't be saved, and then nothing is deleted. An address you were typing on the sign-in page stays when the app locks. **Security:** when the app lock's own file is damaged or gone, MemoCtrl stays locked with your PIN, or waits for the phone's keyring; turning the lock off or changing the PIN needs the keyring to answer.
+
 ## v1.0.19 (2026-12-25)
 
 A new memo is no longer stored twice when the server's answer gets lost on the way: MemoCtrl first looks whether the memo already arrived. Two equal memos you make on purpose stay two. A voice memo that is playing stops when the app locks; behind another app it plays on.
