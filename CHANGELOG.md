@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.19 (2026-12-25)
+
+A new memo is no longer stored twice when the server's answer gets lost on the way: MemoCtrl first looks whether the memo already arrived. Two equal memos you make on purpose stay two. A voice memo that is playing stops when the app locks; behind another app it plays on.
+
 ## v1.0.18 (2026-12-24)
 
 Security: while MemoCtrl is locked, open menus and windows are hidden too. The window for a saved view stays open while your server checks it; after a slow answer it no longer responded.

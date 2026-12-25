@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.19" date="2026-12-25">
+      <description>
+        <p>A new memo is no longer stored twice when the server's answer gets lost on the way: MemoCtrl first looks whether the memo already arrived. Two equal memos you make on purpose stay two. A voice memo that is playing stops when the app locks; behind another app it plays on.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.19</url>
+    </release>
     <release version="1.0.18" date="2026-12-24">
       <description>
         <p>Security: while MemoCtrl is locked, open menus and windows are hidden too. The window for a saved view stays open while your server checks it; after a slow answer it no longer responded.</p>
