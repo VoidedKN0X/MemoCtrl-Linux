@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.21 (2026-12-25)
+
+Memos kept while this phone's keyring doesn't answer are an ordinary file until the keyring answers; they are now encrypted as soon as it does, instead of at the next start. When a server or proxy redirects a change in a way that drops it, MemoCtrl now says that it wasn't carried out; it could count as saved, going by the code. The keys of the PIN page stay in place while its text changes; at large text, taps could miss. New: short vibrations on tabs, switches and PIN keys, and a firmer one for a wrong PIN, in the same places as on Android. They follow the phone's own feedback setting. Holding a memo gives the firm one too. Fingerprint not tried.
+
 ## v1.0.20 (2026-12-25)
 
 A new memo or an attached file whose answer from the server gets lost on the way is no longer sent twice: MemoCtrl gives each one its own number, and the server keeps it only once. That needs Memos 0.25.3 or newer; a server up to 0.25.2 can still get one extra copy after a lost answer. Memos that 1.0.19 or older sent without getting an answer can also appear twice, once, after this update: sync in 1.0.19 before updating to avoid that. A damaged file on this phone (memos, drafts, settings, accounts) is kept and you are told once, instead of the app starting over without a word. Signing out says so when it couldn't be saved, and then nothing is deleted. An address you were typing on the sign-in page stays when the app locks. **Security:** when the app lock's own file is damaged or gone, MemoCtrl stays locked with your PIN, or waits for the phone's keyring; turning the lock off or changing the PIN needs the keyring to answer.
