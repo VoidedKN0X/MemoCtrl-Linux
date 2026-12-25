@@ -349,7 +349,11 @@ impl Window {
         crate::ui::attachments::stop_audio();
         lock::lock();
         crate::bg::set_foreground(false);
-        self.0.shown.replace(None);
+        // (Nobody signed in: there's nothing to open anew, and the address you were typing stays.)
+        let signed_out = self.0.shown.borrow().as_ref() == Some(&(true, false, None));
+        if !signed_out {
+            self.0.shown.replace(None);
+        }
         crate::ui::lock::lock_screen(self);
     }
 
