@@ -21,6 +21,7 @@ mod ntfyctrl;
 mod bg;
 mod data;
 mod events;
+mod haptic;
 mod i18n;
 mod rt;
 mod theme;
@@ -60,29 +61,10 @@ pub fn exe_path() -> String {
     exe.strip_suffix(" (deleted)").unwrap_or(&exe).to_string()
 }
 
-thread_local! {
-    static FEEDBACK: std::cell::RefCell<Option<gio::DBusProxy>> = const { std::cell::RefCell::new(None) };
-}
-
 /// A short tick through feedbackd (Android's haptic feedback: tab changes, switches). Does nothing
 /// without feedbackd.
 pub fn haptic(event: &'static str) {
-    let have = FEEDBACK.with(|f| f.borrow().clone());
-    let send = move |p: &gio::DBusProxy| {
-        let hints = glib::VariantDict::new(None).end();
-        p.call("TriggerFeedback", Some(&(app_id(), event, hints, -1i32).to_variant()), gio::DBusCallFlags::NONE, 1000, gio::Cancellable::NONE, |_| {});
-    };
-    match have {
-        Some(p) => send(&p),
-        None => {
-            gio::DBusProxy::for_bus(gio::BusType::Session, gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES | gio::DBusProxyFlags::DO_NOT_CONNECT_SIGNALS, None, "org.sigxcpu.Feedback", "/org/sigxcpu/Feedback", "org.sigxcpu.Feedback", gio::Cancellable::NONE, move |r| {
-                if let Ok(p) = r {
-                    send(&p);
-                    FEEDBACK.with(|f| f.replace(Some(p)));
-                }
-            });
-        }
-    }
+    crate::haptic::haptic(crate::app_id(), event);
 }
 
 /// How long a keyring (Secret Service) call may take before giving up, instead of hanging the

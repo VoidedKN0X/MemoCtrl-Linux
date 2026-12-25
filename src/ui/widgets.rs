@@ -137,7 +137,7 @@ pub fn switch_row(title: &str, subtitle: Option<&str>, icon_name: Option<&str>, 
     r.connect_active_notify(move |r| {
         if r.widget_name() != "quiet" {
             // A light tick when flipped, like the system switches (islandToggle).
-            crate::haptic(if r.is_active() { "button-pressed" } else { "button-released" });
+            crate::haptic(if r.is_active() { crate::haptic::ON } else { crate::haptic::OFF });
             on(r.is_active());
         }
     });
@@ -487,6 +487,7 @@ pub fn on_long_press(w: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
     let lp = gtk::GestureLongPress::new();
     let f2 = f.clone();
     lp.connect_pressed(move |g, _, _| {
+        crate::haptic::haptic(crate::app_id(), crate::haptic::FIRM);
         g.set_state(gtk::EventSequenceState::Claimed);
         f2();
     });
