@@ -5,7 +5,11 @@
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
-    gtk::glib::user_data_dir().join("memoctrl").join("attachments")
+    #[cfg(test)]
+    let base = std::env::temp_dir().join(format!("memoctrl-unit-{}", std::process::id()));
+    #[cfg(not(test))]
+    let base = gtk::glib::user_data_dir();
+    base.join("memoctrl").join("attachments")
 }
 
 fn account_dir(account: &str) -> PathBuf {

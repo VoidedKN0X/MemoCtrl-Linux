@@ -72,11 +72,30 @@ impl ResourceEntity {
     }
 }
 
+/// A memo or attachment that was sent to the server without knowing yet whether it arrived. Kept
+/// until the answer is known, so that it's looked up before it's sent again (times are the phone's).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Sent {
+    pub first: i64,
+    pub last: i64,
+    /// Of a memo: a hash of the text, and the visibility, date and attachments sent.
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub visibility: Visibility,
+    #[serde(default)]
+    pub date: i64,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Store {
     memos: HashMap<String, MemoEntity>,
     resources: HashMap<String, ResourceEntity>,
+    /// By the memo's or attachment's own id on the phone.
+    sent: HashMap<String, Sent>,
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
@@ -86,7 +105,12 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static SAVER: OnceLock<std::sync::mpsc::Sender<()>> = OnceLock::new();
 
 fn path() -> PathBuf {
-    gtk::glib::user_data_dir().join("memoctrl").join("memos.json")
+    // Unit tests never touch the memos of whoever runs them.
+    #[cfg(test)]
+    let base = std::env::temp_dir().join(format!("memoctrl-unit-{}", std::process::id()));
+    #[cfg(not(test))]
+    let base = gtk::glib::user_data_dir();
+    base.join("memoctrl").join("memos.json")
 }
 
 /// Whether the memos on disk can be read (reads them; not for the main thread). False: they're sealed
@@ -229,8 +253,38 @@ pub fn delete_memo(id: &str) {
     with(|s| {
         s.memos.remove(id);
         s.resources.retain(|_, r| r.memo_id.as_deref() != Some(id));
+        forget_gone(s);
     });
     changed(true);
+}
+
+fn forget_gone(s: &mut Store) {
+    let Store { memos, resources, sent } = s;
+    sent.retain(|id, _| memos.contains_key(id) || resources.contains_key(id));
+}
+
+pub fn sent(id: &str) -> Option<Sent> {
+    with(|s| s.sent.get(id).cloned())
+}
+
+/// About to be sent. The first time stays when the same was sent before.
+pub fn record_sent(id: &str, mut new: Sent) {
+    with(|s| {
+        if let Some(old) = s.sent.get(id) {
+            let same = Sent { first: new.first, last: new.last, ..old.clone() } == new;
+            if same {
+                new.first = old.first;
+            }
+        }
+        s.sent.insert(id.into(), new);
+    });
+    changed(false);
+}
+
+pub fn forget_sent(id: &str) {
+    if with(|s| s.sent.remove(id)).is_some() {
+        changed(false);
+    }
 }
 
 /// Gives every memo and attachment of [from] to [to] as new, not yet uploaded ones. [move_file] copies
@@ -265,10 +319,12 @@ pub fn move_account(from: &str, to: &str, move_file: impl Fn(&str) -> String) ->
             c.remote_id = None;
             c.needs_sync = true;
             c.last_synced_at = None;
+            s.sent.remove(&c.identifier);
             s.memos.insert(c.identifier.clone(), c);
             n += 1;
         }
         for r in &moved {
+            s.sent.remove(&r.identifier);
             s.resources.insert(r.identifier.clone(), r.clone());
         }
         n
@@ -281,6 +337,7 @@ pub fn delete_account(account: &str) {
     with(|s| {
         s.resources.retain(|_, r| r.account_key != account);
         s.memos.retain(|_, m| m.account_key != account);
+        forget_gone(s);
     });
     changed(true);
 }
@@ -332,6 +389,11 @@ pub fn attach_resource(r: &ResourceEntity, memo_id: &str, account: &str) {
 }
 
 /// Records that an attachment reached the server. None when it was removed while uploading.
+/// Whether a server attachment is already one of the phone's.
+pub fn knows_file(account: &str, remote_id: &str) -> bool {
+    with(|s| s.resources.values().any(|r| r.account_key == account && r.remote_id.as_deref() == Some(remote_id)))
+}
+
 pub fn record_upload(id: &str, account: &str, remote_id: &str, uri: &str) -> Option<ResourceEntity> {
     let mut cur = get_resource(id, account)?;
     cur.local_uri = cur.local_uri.clone().or(Some(cur.uri.clone()));
@@ -344,6 +406,7 @@ pub fn record_upload(id: &str, account: &str, remote_id: &str, uri: &str) -> Opt
 pub fn delete_resource(id: &str) {
     with(|s| {
         s.resources.remove(id);
+        s.sent.remove(id);
     });
     changed(true);
 }

@@ -49,6 +49,7 @@ struct V0Resource {
     public_id: Option<String>,
     name: Option<String>,
     uid: Option<String>,
+    size: Option<u64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -254,6 +255,21 @@ impl MemosV0 {
         )
         .await?;
         Ok(self.convert_resource(&r))
+    }
+
+    /// Every attachment on the server. Memos 0.21 doesn't say which memo one belongs to: the memos do.
+    pub async fn list_files(&self) -> Result<Vec<RemoteFile>> {
+        let list: Vec<V0Resource> = fetch_json(self.req(reqwest::Method::GET, self.url("api/v1/resource"))).await?;
+        let mut memos = self.list(false).await?;
+        memos.extend(self.list(true).await?);
+        Ok(list
+            .iter()
+            .map(|r| {
+                let resource = self.convert_resource(r);
+                let memo = memos.iter().find(|m| m.resources.iter().any(|x| x.remote_id == resource.remote_id)).map(|m| m.remote_id.clone());
+                RemoteFile { resource, size: r.size, memo }
+            })
+            .collect())
     }
 
     pub async fn delete_resource(&self, remote_id: &str) -> Result<()> {

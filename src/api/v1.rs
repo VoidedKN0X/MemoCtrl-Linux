@@ -3,7 +3,6 @@
 //! "api/…" from Memos 26.10 on. Up to 0.26 a filter names the writer by number, and 0.25 signs in with a
 //! session cookie.
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 use base64::Engine;
@@ -81,6 +80,9 @@ struct V1Attachment {
     external_link: Option<String>,
     #[serde(rename = "type")]
     kind: Option<String>,
+    /// A number written as text (int64 in the server's JSON).
+    size: Option<serde_json::Value>,
+    memo: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -657,6 +659,42 @@ impl MemosV1 {
             })
             .await?;
         self.convert_attachment(&a).ok_or_else(|| ApiError::api(t("The server sent an attachment without a name, so MemoCtrl can't show it.")))
+    }
+
+    /// Every attachment of the user on the server.
+    pub async fn list_files(&self) -> Result<Vec<RemoteFile>> {
+        #[derive(Deserialize, Default)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Page {
+            attachments: Vec<V1Attachment>,
+            next_page_token: Option<String>,
+        }
+        let mut out = vec![];
+        let mut token: Option<String> = None;
+        loop {
+            let p: Page = self
+                .routed(false, || {
+                    let mut u = self.api("attachments");
+                    u.query_pairs_mut().append_pair("pageSize", &PAGE_SIZE.to_string());
+                    if let Some(t) = &token {
+                        u.query_pairs_mut().append_pair("pageToken", t);
+                    }
+                    fetch_json(self.get(u))
+                })
+                .await?;
+            for a in &p.attachments {
+                let size = a.size.as_ref().and_then(|s| s.as_u64().or_else(|| s.as_str()?.parse().ok()));
+                if let Some(resource) = self.convert_attachment(a) {
+                    out.push(RemoteFile { resource, size, memo: a.memo.clone().filter(|m| !m.is_empty()) });
+                }
+            }
+            let next = non_empty(p.next_page_token);
+            // A server that keeps sending the same page would never end.
+            if next.is_none() || next == token || p.attachments.is_empty() {
+                return Ok(out);
+            }
+            token = next;
+        }
     }
 
     pub async fn delete_resource(&self, remote_id: &str) -> Result<()> {

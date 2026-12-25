@@ -6,7 +6,7 @@ pub mod models;
 pub mod v0;
 pub mod v1;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, RwLock};
 
 use serde::de::DeserializeOwned;
@@ -32,6 +32,15 @@ pub enum ApiError {
 }
 
 impl ApiError {
+    /// The server certainly didn't do what was asked: it refused, or never got the request. Any other
+    /// error (no answer, a broken connection, a proxy's 502) leaves that open.
+    pub fn surely_not_done(&self) -> bool {
+        match self {
+            ApiError::Api { status, .. } => (400..500).contains(status) && *status != 408,
+            ApiError::TokenInvalid | ApiError::UnknownHost | ApiError::Refused => true,
+            _ => false,
+        }
+    }
     pub fn api(message: impl Into<String>) -> Self {
         ApiError::Api { message: message.into(), status: 0, generic: false }
     }
@@ -228,6 +237,31 @@ struct ErrorBody {
     error: Option<String>,
 }
 
+/// How far each server's clock runs ahead of the phone's (ms), from its last answer.
+static CLOCKS: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
+
+/// None when the server doesn't say what time it is.
+pub fn clock_ahead(host: &str) -> Option<i64> {
+    let u = reqwest::Url::parse(host).ok()?;
+    CLOCKS.lock().unwrap().as_ref()?.get(&origin(&u)).copied()
+}
+
+/// "Fri, 25 Dec 2026 02:01:09 GMT" in ms.
+fn http_date(s: &str) -> Option<i64> {
+    let w: Vec<&str> = s.split_whitespace().collect();
+    let [_, day, month, year, time, "GMT"] = w[..] else { return None };
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|m| *m == month)? + 1;
+    crate::util::parse_rfc3339(&format!("{year}-{month:02}-{day:0>2}T{time}Z"))
+}
+
+#[cfg(test)]
+#[test]
+fn reads_the_date_header() {
+    assert_eq!(http_date("Thu, 01 Jan 1970 00:01:00 GMT"), Some(60_000));
+    assert_eq!(http_date("Fri, 25 Dec 2026 02:01:09 GMT"), crate::util::parse_rfc3339("2026-12-25T02:01:09Z"));
+    assert_eq!(http_date("yesterday"), None);
+}
+
 /// Runs [req] and returns the answer's text and headers. Error answers become [ApiError::Api] with
 /// the server's own message when it sent one.
 pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String, reqwest::header::HeaderMap)> {
@@ -236,6 +270,9 @@ pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String,
     let resp = http().execute(req).await.map_err(from_reqwest)?;
     let status = resp.status();
     let headers = resp.headers().clone();
+    if let Some(at) = headers.get("date").and_then(|d| d.to_str().ok()).and_then(http_date) {
+        CLOCKS.lock().unwrap().get_or_insert_with(HashMap::new).insert(origin(resp.url()), at - crate::util::now_ms());
+    }
     let text = resp.text().await.map_err(from_reqwest)?;
     if !status.is_success() {
         let msg = serde_json::from_str::<ErrorBody>(&text).ok().and_then(|b| b.message.or(b.error)).filter(|m| !m.trim().is_empty());
@@ -322,6 +359,21 @@ impl Remote {
             Remote::V0(r) => r.list(false).await,
             Remote::V1(r) => r.list_all(false).await,
             Remote::Local => Ok(vec![]),
+        }
+    }
+    pub async fn list_files(&self) -> Result<Vec<RemoteFile>> {
+        match self {
+            Remote::V0(r) => r.list_files().await,
+            Remote::V1(r) => r.list_files().await,
+            Remote::Local => Ok(vec![]),
+        }
+    }
+    /// How far the server's clock runs ahead of the phone's (ms), when it said so.
+    pub fn clock_ahead(&self) -> Option<i64> {
+        match self {
+            Remote::V0(r) => clock_ahead(&r.host),
+            Remote::V1(r) => clock_ahead(&r.host),
+            Remote::Local => None,
         }
     }
     pub async fn list_archived_memos(&self) -> Result<Vec<RemoteMemo>> {

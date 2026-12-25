@@ -449,6 +449,7 @@ impl Repo {
             remote_ids.insert(m.remote_id.clone());
         }
 
+        self.link_lost(&remote_memos);
         let mut first_error: Option<String> = None;
         let local_by_remote: HashMap<String, MemoEntity> = db::all_for_sync(&self.account_key).into_iter().filter_map(|m| m.remote_id.clone().map(|r| (r, m))).collect();
 
@@ -577,6 +578,23 @@ impl Repo {
             self.permanently_delete(&local.identifier);
             return true;
         }
+        // Sent before without an answer: it may be on the server already.
+        let (mut local, mut force_create) = (local, force_create);
+        if local.remote_id.is_none() && db::sent(id).is_some() {
+            let (normal, archived) = futures_util::join!(self.remote.list_memos(), self.remote.list_archived_memos());
+            let mut all = match normal {
+                Ok(v) => v,
+                Err(e) => return self.try_remote::<()>(Err(e)),
+            };
+            match archived {
+                Ok(v) => all.extend(v),
+                Err(e) => return self.try_remote::<()>(Err(e)),
+            }
+            self.link_lost(&all);
+            let Some(l) = db::get_memo(id, &self.account_key) else { return true };
+            force_create &= l.remote_id.is_none();
+            local = l;
+        }
         let (ids, failed) = self.ensure_uploaded_resources(&local).await;
         if failed > 0 {
             let mut g = self.pending_error.lock().unwrap();
@@ -598,7 +616,12 @@ impl Repo {
                 return true;
             }
         }
+        let now = now_ms();
+        db::record_sent(id, db::Sent { first: now, last: now, text: text_hash(&local.content), visibility: local.visibility, date: local.date, files: sorted(ids.clone()) });
         let created = self.remote.create_memo(&local.content, local.visibility, &ids, Some(local.date), if self.remote.supports_location() { local.location.clone() } else { None }).await;
+        if created.as_ref().err().is_some_and(|e| e.surely_not_done()) {
+            db::forget_sent(id);
+        }
         let Ok(mut remote_memo) = created.map_err(|e| self.try_remote::<()>(Err(e))) else { return false };
         let created_id = remote_memo.remote_id.clone();
         // A new memo can't be created pinned or archived; set those right after.
@@ -622,7 +645,49 @@ impl Repo {
             }
         }
         self.reconcile(&local, &remote_memo, false);
+        db::forget_sent(id);
         true
+    }
+
+    /// Memos that were sent without an answer coming back: finds them in what the server has and
+    /// remembers their id there, so that they aren't created a second time. They stay "not synced":
+    /// what changed since goes to the server as an update. In doubt nothing is linked, and both stay.
+    fn link_lost(&self, remote: &[RemoteMemo]) {
+        let mut lost: Vec<(MemoEntity, db::Sent)> = db::all_for_sync(&self.account_key).into_iter().filter(|m| m.remote_id.is_none() && !m.is_deleted).filter_map(|m| db::sent(&m.identifier).map(|s| (m, s))).collect();
+        if lost.is_empty() {
+            return;
+        }
+        lost.sort_by_key(|(m, s)| (s.first, m.identifier.clone()));
+        let mut free: Vec<&RemoteMemo> = remote.iter().filter(|r| r.parent.is_none() && db::get_memo_by_remote(&r.remote_id, &self.account_key).is_none()).collect();
+        // The very date that was sent comes first, then the time of the attempts.
+        for by_date in [true, false] {
+            lost.retain(|(m, s)| {
+                let found = free.iter().position(|r| {
+                    let when = if by_date { r.date / 1000 == s.date / 1000 } else { self.sent_around(s, r.date) };
+                    when && r.visibility == s.visibility && text_hash(&r.content) == s.text && sorted(r.resources.iter().map(|x| x.remote_id.clone()).collect()) == s.files
+                });
+                let Some(i) = found else { return true };
+                let r = free.remove(i);
+                let mut linked = m.clone();
+                linked.remote_id = Some(r.remote_id.clone());
+                linked.last_synced_at = Some(r.updated_at.unwrap_or(r.date));
+                linked.needs_sync = true;
+                if db::insert_memo_if_unchanged(&linked, m.last_modified) {
+                    db::forget_sent(&m.identifier);
+                }
+                false
+            });
+        }
+    }
+
+    /// Whether the server's time [at] fits what was sent: from the first attempt until ten minutes
+    /// after the last, with some room before it when the server's clock isn't known.
+    fn sent_around(&self, s: &db::Sent, at: i64) -> bool {
+        let (ahead, room) = match self.remote.clock_ahead() {
+            Some(a) => (a, 5_000),
+            None => (0, 300_000),
+        };
+        (s.first + ahead - room..=s.last + ahead + 600_000).contains(&at)
     }
 
     async fn duplicate_conflict(&self, local: &MemoEntity, rm: &RemoteMemo) -> bool {
@@ -689,10 +754,40 @@ impl Repo {
             return Some(r.clone());
         }
         let file = existing_local_file(r)?;
+        if let Some(s) = db::sent(&r.identifier) {
+            // Sent before without an answer: taken over when the server has it.
+            let size = std::fs::metadata(&file).ok()?.len();
+            match self.remote.list_files().await {
+                Ok(list) => {
+                    let there = list.iter().find(|x| {
+                        x.resource.filename == r.filename
+                            && x.size == Some(size)
+                            && (x.memo.is_none() || x.memo.as_deref() == memo_remote_id)
+                            && self.sent_around(&s, x.resource.date)
+                            && !db::knows_file(&self.account_key, &x.resource.remote_id)
+                    });
+                    if let Some(x) = there {
+                        db::forget_sent(&r.identifier);
+                        return db::record_upload(&r.identifier, &self.account_key, &x.resource.remote_id, &x.resource.uri);
+                    }
+                }
+                // A server without such a list: sent again, as before.
+                Err(e) if matches!(e.status(), 404 | 405 | 501) => {}
+                Err(e) => {
+                    self.try_remote::<()>(Err(e));
+                    return None;
+                }
+            }
+        }
+        let now = now_ms();
+        db::record_sent(&r.identifier, db::Sent { first: now, last: now, ..Default::default() });
         let up = self.remote.create_resource(&r.filename, r.mime_type.as_deref(), &file, memo_remote_id).await;
         let done: RemoteResource = match up {
             Ok(d) => d,
             Err(e) => {
+                if e.surely_not_done() {
+                    db::forget_sent(&r.identifier);
+                }
                 self.try_remote::<()>(Err(e));
                 return None;
             }
@@ -700,6 +795,7 @@ impl Repo {
         if done.remote_id.is_empty() {
             return None;
         }
+        db::forget_sent(&r.identifier);
         db::record_upload(&r.identifier, &self.account_key, &done.remote_id, &done.uri)
     }
 
@@ -891,6 +987,15 @@ impl Repo {
     }
 }
 
+fn text_hash(s: &str) -> String {
+    crate::util::short_hash(s)
+}
+
+fn sorted(mut v: Vec<String>) -> Vec<String> {
+    v.sort();
+    v
+}
+
 /// Strictly after the stored value, so a compare-and-set on lastModified sees every local write.
 fn next_last_modified(existing: &MemoEntity) -> i64 {
     now_ms().max(existing.last_modified + 1)
@@ -914,6 +1019,10 @@ fn delete_local_file(r: &ResourceEntity) {
         None => {}
     }
 }
+
+#[cfg(test)]
+#[path = "repo_tests.rs"]
+mod lost_answers;
 
 /// Against a running Memos server, like the API test in api/mod.rs:
 /// `MEMOS_TEST_URL=… MEMOS_TEST_USER=… MEMOS_TEST_PASS=… cargo test live_sync -- --ignored`
