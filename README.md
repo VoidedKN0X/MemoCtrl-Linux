@@ -79,6 +79,9 @@ Everything MemoCtrl for Android does, on a Linux phone:
   glowing ring on the Tags tab, system fonts only; follow the system, light, dark or pure black;
   **Colour from wallpaper** (on by default) takes the tones from the phone's accent colour instead
   of MemoCtrl's pink; **Reduce transparency** makes the tab bar solid
+- **Short vibrations** when you switch tabs, flip a switch or type your PIN; a firmer one when you
+  hold a memo or a tag and after a wrong PIN. They follow the phone's own feedback setting
+  (feedbackd): on silent nothing vibrates. The app has no switch of its own for them.
 - **English, Dutch, French and German**, following your phone's language
 
 Your login (the access token) is kept in the keyring (gnome-keyring), never in a file. MemoCtrl has
