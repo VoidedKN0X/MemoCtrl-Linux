@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.22" date="2026-12-26">
+      <description>
+        <p>Text you're writing isn't lost any more when the memo is deleted on another device meanwhile. MemoCtrl keeps it as a new memo and says so. Tried on a phone with autosave on and off, and with the app lock coming on in the middle of it. The last words are also saved when the window closes right after them.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.22</url>
+    </release>
     <release version="1.0.21" date="2026-12-25">
       <description>
         <p>Memos kept while this phone's keyring doesn't answer are an ordinary file until the keyring answers; they are now encrypted as soon as it does, instead of at the next start. When a server or proxy redirects a change in a way that drops it, MemoCtrl now says that it wasn't carried out; it could count as saved, going by the code. The keys of the PIN page stay in place while its text changes; at large text, taps could miss. New: short vibrations on tabs, switches and PIN keys, and a firmer one for a wrong PIN, in the same places as on Android. They follow the phone's own feedback setting. Holding a memo gives the firm one too. Fingerprint not tried.</p>

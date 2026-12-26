@@ -4,6 +4,18 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.22 (2026-12-26)
+
+Text you're writing isn't lost any more when the memo is deleted on another device meanwhile. MemoCtrl keeps it as a new memo and says so. Tried on a phone with autosave on and off, and with the app lock coming on in the middle of it. The last words are also saved when the window closes right after them.
+
+A memo that is missing from the server's list is now asked for by itself before its copy on the phone goes, and it only goes when Memos itself answers that it doesn't exist. An empty list, or a page of a Wi-Fi network or a proxy in between, no longer removes anything. Deleting a memo also only counts when the answer comes from Memos: tried with a sign-in page in between, where the cloud turned red and the memo was deleted on the server as soon as Memos answered again.
+
+A photo you added that isn't uploaded yet keeps its memo on the phone, and goes along when a second copy of the memo is made (a test in the code).
+
+If the phone's keyring doesn't answer while you sign out, MemoCtrl says that the sign-in is still kept there, and removes it at a later start.
+
+Tried against a stand-in server; not with a real Memos server.
+
 ## v1.0.21 (2026-12-25)
 
 Memos kept while this phone's keyring doesn't answer are an ordinary file until the keyring answers; they are now encrypted as soon as it does, instead of at the next start. When a server or proxy redirects a change in a way that drops it, MemoCtrl now says that it wasn't carried out; it could count as saved, going by the code. The keys of the PIN page stay in place while its text changes; at large text, taps could miss. New: short vibrations on tabs, switches and PIN keys, and a firmer one for a wrong PIN, in the same places as on Android. They follow the phone's own feedback setting. Holding a memo gives the firm one too. Fingerprint not tried.
