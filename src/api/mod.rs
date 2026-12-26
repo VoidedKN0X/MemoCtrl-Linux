@@ -910,7 +910,7 @@ mod redirect_tests {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         let base = format!("http://{closed}");
         allow_cleartext(&base);
-        assert!(matches!(ask(&base, "old").await, Err(ApiError::Network(_))));
+        assert!(matches!(ask(&base, "old").await, Err(ApiError::Refused)));
         let count = answers_at(std::net::TcpListener::bind(closed).unwrap(), 401, r#"{"code":16,"message":"user not authenticated"}"#).1;
         let r = futures_util::join!(ask(&base, "old"), ask(&base, "old"), ask(&base, "old"));
         assert!(r.0.is_err() && r.1.is_err() && r.2.is_err());
