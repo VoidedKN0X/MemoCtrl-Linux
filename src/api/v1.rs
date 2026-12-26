@@ -813,6 +813,14 @@ impl MemosV1 {
         if id_of(&m.name) != id { Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?"))) } else { Ok(self.convert(m)) }
     }
 
+    pub async fn find_memo(&self, remote_id: &str) -> Result<RemoteMemo> {
+        let id = id_of(remote_id);
+        let m: V1Memo = self.routed(false, || fetch_json(self.get(self.api(&format!("memos/{id}"))))).await?;
+        // (An answer with nothing but its name says nothing about the memo.)
+        let empty = m.content.is_none() && m.update_time.is_none() && m.create_time.is_none();
+        if id_of(&m.name) != id || empty { Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?"))) } else { Ok(self.convert(m)) }
+    }
+
     /// The server has this memo, and as one of the kind the list shows.
     pub async fn is_listed(&self, remote_id: &str) -> Result<bool> {
         let id = id_of(remote_id);

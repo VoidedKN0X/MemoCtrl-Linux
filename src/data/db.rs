@@ -87,6 +87,42 @@ pub struct Sent {
     pub taken: bool,
 }
 
+/// What the server can have of a memo with changes waiting here.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct OnServer {
+    /// Marks ([mark]) of the text it had before the change here, and of every text sent since without an answer.
+    pub texts: Vec<String>,
+    /// Attachments of the server that were taken out here: a change on another device doesn't bring them back.
+    pub removed: Vec<String>,
+}
+
+const MAX_TEXTS: usize = 100;
+
+impl OnServer {
+    fn sending(&mut self, text: &str) {
+        let m = mark(text);
+        if !self.texts.contains(&m) {
+            self.texts.push(m);
+        }
+        // (The first one stays: that is what it had.)
+        if self.texts.len() > MAX_TEXTS {
+            self.texts.remove(1);
+        }
+    }
+
+    /// The server answered with [text]; [sent] is what was known when it was asked.
+    fn answered(&mut self, text: &str, sent: &OnServer) {
+        self.texts = vec![mark(text)];
+        self.removed.retain(|r| !sent.removed.contains(r));
+    }
+}
+
+/// The same for the same text. Line ends and the space around it don't count: a server may change those by itself.
+pub fn mark(text: &str) -> String {
+    crate::util::short_hash(text.replace("\r\n", "\n").trim())
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Store {
@@ -96,8 +132,10 @@ struct Store {
     /// without an id: those are read as not known, and never matched by their text.)
     #[serde(rename = "sent_ids")]
     sent: HashMap<String, Sent>,
+    /// By the memo's own id, while it has changes that wait.
+    on_server: HashMap<String, OnServer>,
     /// Changed memos of which attachments may be missing here, because not everything in the file could be
-    /// read. They don't replace what the server has: both stay.
+    /// read. They don't take away what the server has: its attachments stay.
     doubt: std::collections::HashSet<String>,
 }
 
@@ -258,12 +296,97 @@ pub fn get_memo_by_remote(remote_id: &str, account: &str) -> Option<MemoEntity> 
 }
 
 pub fn insert_memo(memo: &MemoEntity) {
-    with(|s| {
-        let mut m = memo.clone();
-        m.resources.clear();
-        s.memos.insert(m.identifier.clone(), m);
-    });
+    with(|s| put(s, memo));
     changed(true);
+}
+
+/// Every memo is written here: the first change since it was in step with the server remembers what the server has.
+fn put(s: &mut Store, memo: &MemoEntity) {
+    let id = &memo.identifier;
+    match s.memos.get(id) {
+        _ if !memo.needs_sync => {
+            s.on_server.remove(id);
+        }
+        Some(old) if !old.needs_sync && old.remote_id.is_some() => {
+            s.on_server.insert(id.clone(), OnServer { texts: vec![mark(&old.content)], removed: vec![] });
+        }
+        _ => {}
+    }
+    s.memos.insert(id.clone(), MemoEntity { resources: vec![], ..memo.clone() });
+}
+
+fn unchanged(s: &Store, memo: &MemoEntity, expected: i64) -> bool {
+    s.memos.get(&memo.identifier).is_some_and(|cur| cur.account_key == memo.account_key && cur.last_modified == expected)
+}
+
+/// What the server can have of this memo, None when that isn't known.
+pub fn on_server(id: &str) -> Option<OnServer> {
+    with(|s| s.on_server.get(id).cloned())
+}
+
+/// These were taken out of the memo here.
+pub fn taken_out(memo_id: &str, remote_ids: impl IntoIterator<Item = String>) {
+    with(|s| {
+        if s.memos.get(memo_id).is_some_and(|m| m.needs_sync) {
+            let there = s.on_server.entry(memo_id.into()).or_default();
+            for r in remote_ids {
+                if !there.removed.contains(&r) {
+                    there.removed.push(r);
+                }
+            }
+        }
+    });
+    changed(false);
+}
+
+/// About to be sent: the answer can get lost although the server has it.
+pub fn sending(id: &str, text: &str) -> OnServer {
+    let there = with(|s| {
+        let there = s.on_server.entry(id.into()).or_default();
+        there.sending(text);
+        there.clone()
+    });
+    changed(false);
+    there
+}
+
+pub fn answered(id: &str, text: &str, sent: &OnServer) {
+    with(|s| {
+        if s.memos.contains_key(id) {
+            s.on_server.entry(id.into()).or_default().answered(text, sent);
+        }
+    });
+    changed(false);
+}
+
+/// Changed here and on the server: [memo] (what is here), the [second] memo with the server's text, and the
+/// server's [files] that aren't in the memo yet and weren't taken out here, all in one write. [there]: the server's
+/// text. False, and nothing written, when the memo was written since ([expected]).
+pub fn keep_both(memo: &MemoEntity, second: Option<&MemoEntity>, files: Vec<ResourceEntity>, there: &str, expected: i64) -> bool {
+    let ok = with(|s| {
+        if !unchanged(s, memo, expected) {
+            return false;
+        }
+        put(s, memo);
+        if let Some(x) = second {
+            put(s, x);
+        }
+        let id = &memo.identifier;
+        let known = s.on_server.entry(id.clone()).or_default();
+        known.texts = vec![mark(there)];
+        let removed = known.removed.clone();
+        for f in files {
+            let here = s.resources.values().any(|r| r.memo_id.as_ref() == Some(id) && r.remote_id == f.remote_id);
+            if !here && !f.remote_id.as_ref().is_some_and(|r| removed.contains(r)) {
+                s.resources.insert(f.identifier.clone(), f);
+            }
+        }
+        true
+    });
+    if ok {
+        changed(true);
+    }
+    ok
 }
 
 /// Writes [memo] only if its stored row still has [expected] as lastModified (nothing wrote it since
@@ -274,17 +397,15 @@ pub fn insert_memo_if_unchanged(memo: &MemoEntity, expected: i64) -> bool {
 
 /// The same, with a [second] new memo in the same write: never the one without the other.
 pub fn insert_two_if_unchanged(memo: &MemoEntity, second: Option<&MemoEntity>, expected: i64) -> bool {
-    let ok = with(|s| match s.memos.get_mut(&memo.identifier) {
-        Some(cur) if cur.account_key == memo.account_key && cur.last_modified == expected => {
-            let mut m = memo.clone();
-            m.resources.clear();
-            *cur = m;
+    let ok = with(|s| {
+        let ok = unchanged(s, memo, expected);
+        if ok {
+            put(s, memo);
             if let Some(x) = second {
-                s.memos.insert(x.identifier.clone(), MemoEntity { resources: vec![], ..x.clone() });
+                put(s, x);
             }
-            true
         }
-        _ => false,
+        ok
     });
     if ok {
         changed(true);
@@ -303,7 +424,8 @@ pub fn delete_memo(id: &str) {
 }
 
 fn forget_gone(s: &mut Store) {
-    let Store { memos, resources, sent, doubt } = s;
+    let Store { memos, resources, sent, on_server, doubt } = s;
+    on_server.retain(|id, _| memos.contains_key(id));
     doubt.retain(|id| memos.contains_key(id));
     sent.retain(|id, _| memos.contains_key(id) || resources.contains_key(id));
 }
@@ -407,6 +529,7 @@ pub fn move_account(from: &str, to: &str, move_file: impl Fn(&str) -> String) ->
             c.needs_sync = true;
             c.last_synced_at = None;
             s.sent.remove(&c.identifier);
+            s.on_server.remove(&c.identifier);
             s.memos.insert(c.identifier.clone(), c);
             n += 1;
         }

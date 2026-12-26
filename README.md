@@ -18,8 +18,8 @@ Everything MemoCtrl for Android does, on a Linux phone:
 - **Timeline** of your memos, pinned ones first, with pull to sync (drag down at the top) and the
   sync button with the number of changes waiting
 - **Works offline**: memos are kept on the phone and changes sync when your server can be reached,
-  without losing anything when both sides changed (the server's version wins and yours becomes a new
-  memo)
+  without losing anything when both sides changed (yours stays in the memo and the server's text
+  becomes a second one)
 - **Background sync** every 15 or 30 minutes, every hour or every 6 hours (or off), optionally only on
   a network that isn't metered or while charging, plus a sync every time you open the app and an
   optional "Background sync failed" notification. With [NtfyCtrl](https://github.com/VoidedKN0X/NtfyCtrl-Linux)

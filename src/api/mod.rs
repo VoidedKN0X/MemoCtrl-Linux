@@ -411,6 +411,14 @@ impl Remote {
             _ => Ok(None),
         }
     }
+    /// A memo as the server has it now, None when it isn't there any more.
+    pub async fn find_memo(&self, remote_id: &str) -> Result<Option<RemoteMemo>> {
+        match self {
+            Remote::V0(r) => found(r.find_memo(remote_id).await),
+            Remote::V1(r) => found(r.find_memo(remote_id).await),
+            Remote::Local => Ok(None),
+        }
+    }
     /// Whether a memo that the list left out is on the server all the same: only one that isn't may go here too.
     /// (Memos before 0.22 sends its whole list at once, or an error.)
     pub async fn still_there(&self, remote_id: &str) -> Result<bool> {

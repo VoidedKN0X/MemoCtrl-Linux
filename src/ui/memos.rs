@@ -138,8 +138,8 @@ pub fn tag_chips(win: &Window, content: &str) -> Option<gtk::Widget> {
 
 /// A new text for a memo whose text was [old] on the screen. False: the memo is gone.
 pub fn change_text(repo: &crate::data::repo::Repo, id: &str, old: String, new: String) -> bool {
-    let r = repo.update_seen(id, crate::data::repo::MemoEdit { content: Some(new), ..Default::default() }, &crate::data::repo::Seen { content: old, files: vec![] }, false);
-    if let (Ok(true), Some(w)) = (&r, Window::current()) {
+    let r = repo.update_seen(id, crate::data::repo::MemoEdit { content: Some(new), ..Default::default() }, &crate::data::repo::Seen { content: old, files: vec![], visibility: None }, false);
+    if let (true, Some(w)) = (r.as_ref().is_ok_and(|s| s.second), Window::current()) {
         w.toast(t("Changed on another device too. That text is now a second memo."));
     }
     r.is_ok()

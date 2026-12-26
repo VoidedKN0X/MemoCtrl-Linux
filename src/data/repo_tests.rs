@@ -20,6 +20,9 @@ struct Srv {
     lose_memo: usize,
     drop_memo: usize,
     lose_file: usize,
+    /// "Change memo" requests that are done without an answer.
+    lose_patch: usize,
+    patches: usize,
     fail_look: bool,
     /// Up to Memos 0.25: the ids the app sends are ignored.
     old: bool,
@@ -169,7 +172,11 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
                 m["attachments"] = a.iter().filter_map(|a| files.iter().find(|f| f["name"] == a["name"]).cloned()).collect();
             }
             m["updateTime"] = json!(at);
-            m.clone()
+            let m = m.clone();
+            g.patches += 1;
+            lost = g.lose_patch > 0;
+            g.lose_patch = g.lose_patch.saturating_sub(1);
+            m
         }
         ("DELETE", p) => {
             g.memos.retain(|m| m["name"] != p);
@@ -247,8 +254,20 @@ fn here(r: &Arc<Repo>) -> Vec<String> {
     v
 }
 
+fn saved(r: Result<Saved, String>) -> Option<bool> {
+    r.ok().map(|s| s.second)
+}
+/// Another device changes the first memo on the server.
+fn elsewhere(s: &S, f: impl FnOnce(&mut Value)) {
+    let mut g = s.lock().unwrap();
+    g.next += 100;
+    let at = time(now_ms() / 1000 + g.next);
+    f(&mut g.memos[0]);
+    g.memos[0]["updateTime"] = json!(at);
+}
+
 fn push(r: &Arc<Repo>, id: &str) -> bool {
-    crate::rt::rt().block_on(r.push_local_memo(id, false))
+    crate::rt::rt().block_on(r.push_local_memo(id, false, true))
 }
 
 #[test]
@@ -476,19 +495,20 @@ fn a_sync_after_rows_were_lost() {
     for _ in 0..2 {
         assert!(sync(&r));
         let g = s.lock().unwrap();
-        for m in &before {
+        for m in before.iter().filter(|m| m["content"] != "Changed") {
             assert!(g.memos.contains(m), "{m}");
         }
-        assert_eq!(g.memos.len(), 4, "the change is a memo of its own");
+        // Its attachment is still there, though it wasn't known here any more.
+        let m = g.memos.iter().find(|m| m["content"] == "Changed here").unwrap();
+        assert_eq!((g.memos.len(), m["attachments"].as_array().unwrap().len()), (3, 1));
     }
-    let mut t = here(&r);
-    t.sort();
-    assert_eq!(t, ["Changed", "Changed here", "Plain", "Untouched"]);
+    assert_eq!(here(&r), ["Changed here", "Plain", "Untouched"]);
+    assert_eq!(db::memo_resources(&changed, &r.account_key).len(), 1);
     assert_eq!(db::memo_resources(&untouched, &r.account_key).len(), 1);
     // From now on a change goes there as always.
     edit(&r, &untouched, |m| (m.content, m.needs_sync) = ("Changed later".into(), true));
     assert!(sync(&r));
-    assert_eq!(s.lock().unwrap().memos.len(), 4);
+    assert_eq!(s.lock().unwrap().memos.len(), 3);
 }
 
 /// Every memo is gone here only when the server says so itself.
@@ -585,7 +605,7 @@ fn a_file_not_yet_uploaded_keeps_its_memo() {
     assert_eq!((g.memos.len(), g.files.len(), g.memos[0]["attachments"].as_array().unwrap().len()), (1, 1, 1));
 }
 
-/// Changed here (with a photo that isn't sent yet) and on the server: two memos, each with files of its own.
+/// Changed here (with a photo that isn't sent yet) and on the server: two memos, and what is here stays in the memo with its files.
 #[test]
 fn a_conflict_keeps_the_photo_that_was_not_sent() {
     let (s, r) = start();
@@ -601,11 +621,12 @@ fn a_conflict_keeps_the_photo_that_was_not_sent() {
     }
     assert!(sync(&r));
     assert_eq!(here(&r), ["Garden, here", "Garden, there"]);
-    let copy = db::all_for_sync(&r.account_key).into_iter().find(|m| m.content == "Garden, here").unwrap();
-    let files = db::memo_resources(&copy.identifier, &r.account_key);
+    assert_eq!(db::get_memo(&id, &r.account_key).unwrap().content, "Garden, here");
+    let files = db::memo_resources(&id, &r.account_key);
     assert!(files.len() == 1 && existing_local_file(&files[0]).is_some());
-    // The other one goes: the photo stays with the copy.
-    r.delete_memo(&id);
+    // The other one goes: the photo stays.
+    let other = db::all_for_sync(&r.account_key).into_iter().find(|m| m.content == "Garden, there").unwrap();
+    r.delete_memo(&other.identifier);
     assert!(sync(&r) && existing_local_file(&files[0]).is_some());
     let g = s.lock().unwrap();
     assert_eq!((g.memos.len(), g.memos[0]["attachments"].as_array().unwrap().len()), (1, 1));
@@ -627,11 +648,11 @@ fn a_text_written_elsewhere_meanwhile_is_not_overwritten() {
     assert!(sync(&r));
     assert_eq!(here(&r), ["Garden, there"]);
     let new = |t: &str| MemoEdit { content: Some(t.into()), ..Default::default() };
-    assert_eq!(r.update_seen(&id, new("Garden, here"), &seen, true), Ok(true));
+    assert_eq!(saved(r.update_seen(&id, new("Garden, here"), &seen, true)), Some(true));
     assert_eq!(here(&r), ["Garden, here", "Garden, there"]);
     // The next keystroke goes on from its own text.
-    let own = Seen { content: "Garden, here".into(), files: vec![] };
-    assert_eq!(r.update_seen(&id, new("Garden, here."), &own, true), Ok(false));
+    let own = Seen { content: "Garden, here".into(), files: vec![], visibility: None };
+    assert_eq!(saved(r.update_seen(&id, new("Garden, here."), &own, true)), Some(false));
     assert!(sync(&r));
     let mut there: Vec<String> = s.lock().unwrap().memos.iter().map(|m| m["content"].as_str().unwrap().to_string()).collect();
     there.sort();
@@ -644,7 +665,7 @@ fn a_text_written_elsewhere_meanwhile_is_not_overwritten() {
 
 #[test]
 fn only_another_text_counts_as_overtaken() {
-    let s = Seen { content: "a\nb".into(), files: vec![] };
+    let s = Seen { content: "a\nb".into(), files: vec![], visibility: None };
     assert!(!s.overtaken("a\r\nb\n", "new") && !s.overtaken("new ", "new") && !s.overtaken(" ", "new"));
     assert!(s.overtaken("a\nc", "new"));
 }
@@ -658,15 +679,173 @@ fn a_file_added_elsewhere_stays() {
     let seen = Seen::of(&r.get_memo(&id).unwrap());
     file(&r, &id);
     let e = MemoEdit { content: Some("Garden".into()), resources: Some(vec![]), ..Default::default() };
-    assert_eq!(r.update_seen(&id, e.clone(), &seen, true), Ok(false));
+    assert_eq!(saved(r.update_seen(&id, e.clone(), &seen, true)), Some(false));
     let there = db::memo_resources(&id, &r.account_key);
     assert_eq!(there.len(), 1);
     // Attached in the editor (it knows that one) and taken out again: gone, the other device's stays.
     file(&r, &id);
     let own = db::memo_resources(&id, &r.account_key).into_iter().find(|x| x.identifier != there[0].identifier).unwrap();
     let seen = Seen { files: vec![own.identifier.clone()], ..seen };
-    assert_eq!(r.update_seen(&id, e, &seen, true), Ok(false));
+    assert_eq!(saved(r.update_seen(&id, e, &seen, true)), Some(false));
     let left: Vec<String> = db::memo_resources(&id, &r.account_key).into_iter().map(|x| x.identifier).collect();
     assert_eq!(left, [there[0].identifier.clone()]);
     assert!(existing_local_file(&own).is_none());
+}
+
+/// Autosave on this phone, a change on another device in between: the push asks the server first, also without a sync.
+#[test]
+fn a_push_by_itself_overwrites_nothing() {
+    let (s, r) = start();
+    let id = note(&r, "Garden");
+    assert!(sync(&r));
+    elsewhere(&s, |m| m["content"] = json!("Garden, there"));
+    edit(&r, &id, |m| m.content = "Garden, here".into());
+    // No answer: nothing is sent.
+    s.lock().unwrap().fail_look = true;
+    assert!(!push(&r, &id) && texts(&s) == ["Garden, there"]);
+    s.lock().unwrap().fail_look = false;
+    assert!(push(&r, &id));
+    assert_eq!(texts(&s), ["Garden, here", "Garden, there"]);
+    // What is here stayed in the memo, here and there.
+    assert_eq!(db::get_memo(&id, &r.account_key).unwrap().content, "Garden, here");
+    assert_eq!(s.lock().unwrap().memos[0]["content"], "Garden, here");
+    assert!(sync(&r));
+    assert_eq!((texts(&s).len(), here(&r).len(), r.status().unsynced), (2, 2, 0));
+}
+
+/// The server has the text from here although its answer got lost, once or several times.
+#[test]
+fn a_change_whose_answer_got_lost_makes_no_second_memo() {
+    for by_sync in [false, true] {
+        let (s, r) = start();
+        let id = note(&r, "Before");
+        assert!(sync(&r));
+        for t in ["X", "X and"] {
+            edit(&r, &id, |m| m.content = t.into());
+            s.lock().unwrap().lose_patch = 1;
+            assert!(!if by_sync { sync(&r) } else { push(&r, &id) });
+        }
+        assert_eq!(texts(&s), ["X and"]);
+        edit(&r, &id, |m| m.content = "X and Y".into());
+        assert!(if by_sync { sync(&r) } else { push(&r, &id) });
+        assert_eq!((texts(&s), here(&r)), (vec!["X and Y".to_string()], vec!["X and Y".to_string()]));
+        // Written elsewhere after that: a second memo, once.
+        elsewhere(&s, |m| m["content"] = json!("X"));
+        edit(&r, &id, |m| m.content = "X and Y and Z".into());
+        assert!(if by_sync { sync(&r) } else { push(&r, &id) });
+        assert!(sync(&r));
+        assert_eq!((texts(&s), here(&r)), (vec!["X".to_string(), "X and Y and Z".to_string()], vec!["X".to_string(), "X and Y and Z".to_string()]));
+    }
+}
+
+/// A new memo whose answer got lost, and only who can see it was changed there since.
+#[test]
+fn a_new_memo_whose_answer_got_lost_makes_no_second_one_of_its_own_text() {
+    let (s, r) = start();
+    let id = note(&r, "List");
+    s.lock().unwrap().lose_memo = 1;
+    assert!(!sync(&r));
+    elsewhere(&s, |m| m["visibility"] = json!("PUBLIC"));
+    edit(&r, &id, |m| m.content = "List: flour".into());
+    assert!(sync(&r));
+    assert_eq!((texts(&s), here(&r)), (vec!["List: flour".to_string()], vec!["List: flour".to_string()]));
+    assert_eq!(s.lock().unwrap().memos[0]["visibility"], "PRIVATE");
+}
+
+#[test]
+fn the_stricter_visibility_counts() {
+    use Visibility::*;
+    let (s, r) = start();
+    let id = note(&r, "Garden");
+    edit(&r, &id, |m| m.visibility = Public);
+    assert!(sync(&r));
+    // Made private elsewhere, the text changed here.
+    elsewhere(&s, |m| m["visibility"] = json!("PRIVATE"));
+    edit(&r, &id, |m| m.content = "Garden, here".into());
+    assert!(sync(&r));
+    assert_eq!((texts(&s), db::get_memo(&id, &r.account_key).unwrap().visibility), (vec!["Garden, here".to_string()], Private));
+    assert_eq!(s.lock().unwrap().memos[0]["visibility"], "PRIVATE");
+    assert!([(Public, Private), (Private, Public)].iter().all(|(a, b)| stricter(*a, *b) == Private) && stricter(Protected, Space) == Space);
+    // An editor that still shows the old choice doesn't undo it; one made in it counts, and of two the stricter one.
+    let seen = |v| Seen { content: String::new(), files: vec![], visibility: v };
+    assert_eq!(seen(Some(Public)).visibility(Public, Private), Private);
+    assert_eq!(seen(Some(Public)).visibility(Protected, Public), Protected);
+    assert_eq!(seen(Some(Public)).visibility(Protected, Private), Private);
+    assert_eq!(seen(None).visibility(Public, Private), Public);
+}
+
+/// Attachments in a conflict: what another device added stays, what was taken out here doesn't come back.
+#[test]
+fn attachments_of_both_sides_in_a_conflict() {
+    let (s, r) = start();
+    let id = note(&r, "Garden");
+    file(&r, &id);
+    file(&r, &id);
+    assert!(sync(&r));
+    let out = db::memo_resources(&id, &r.account_key)[0].clone();
+    let seen = Seen::of(&r.get_memo(&id).unwrap());
+    let left: Vec<ResourceEntity> = seen_files(&r, &id).into_iter().filter(|x| x.identifier != out.identifier).collect();
+    {
+        let f = json!({"name": "attachments/fromthere", "filename": "b.txt", "type": "text/plain", "size": "5", "createTime": time(now_ms() / 1000)});
+        s.lock().unwrap().files.push(f.clone());
+        elsewhere(&s, |m| {
+            m["attachments"].as_array_mut().unwrap().push(f);
+            m["content"] = json!("Garden, there");
+        });
+    }
+    assert!(r.update_seen(&id, MemoEdit { content: Some("Garden, here".into()), resources: Some(left), ..Default::default() }, &seen, true).is_ok());
+    assert!(sync(&r));
+    let names: Vec<String> = db::memo_resources(&id, &r.account_key).into_iter().filter_map(|x| x.remote_id).collect();
+    assert!(names.len() == 2 && names.contains(&"attachments/fromthere".to_string()) && !names.contains(out.remote_id.as_ref().unwrap()), "{names:?}");
+    let g = s.lock().unwrap();
+    let of = |t: &str| g.memos.iter().find(|m| m["content"] == t).unwrap()["attachments"].as_array().unwrap().len();
+    assert_eq!((g.memos.len(), of("Garden, here"), of("Garden, there")), (2, 2, 0));
+}
+fn seen_files(r: &Arc<Repo>, id: &str) -> Vec<ResourceEntity> {
+    db::memo_resources(id, &r.account_key)
+}
+
+/// Deleted here and written on elsewhere: it comes back. After a push of its own whose answer got lost it doesn't.
+#[test]
+fn deleted_here_and_changed_there() {
+    let (s, r) = start();
+    let id = note(&r, "Garden");
+    assert!(sync(&r));
+    edit(&r, &id, |m| m.content = "Garden, here".into());
+    s.lock().unwrap().lose_patch = 1;
+    assert!(!push(&r, &id));
+    edit(&r, &id, |m| m.is_deleted = true);
+    assert!(push(&r, &id));
+    assert!(texts(&s).is_empty() && here(&r).is_empty());
+    let id = note(&r, "Garden");
+    assert!(sync(&r));
+    elsewhere(&s, |m| m["content"] = json!("Garden, there"));
+    edit(&r, &id, |m| m.is_deleted = true);
+    assert!(push(&r, &id));
+    assert_eq!((texts(&s), here(&r)), (vec!["Garden, there".to_string()], vec!["Garden, there".to_string()]));
+}
+
+#[test]
+fn the_first_known_text_stays_however_often_it_is_tried() {
+    let (_s, r) = start();
+    let id = note(&r, "Before");
+    edit(&r, &id, |m| m.remote_id = Some("memos/x".into()));
+    let mut m = db::get_memo(&id, &r.account_key).unwrap();
+    m.needs_sync = false;
+    db::insert_memo(&m);
+    assert_eq!(db::on_server(&id), None);
+    edit(&r, &id, |m| m.content = "new".into());
+    for n in 0..500 {
+        db::sending(&id, &format!("text {n}"));
+    }
+    let known = db::on_server(&id).unwrap();
+    assert_eq!(known.texts.len(), 100);
+    assert!(!loses_text("Before\r\n", "new", Some(&known)) && !loses_text("text 499", "new", Some(&known)) && !loses_text(" ", "new", None));
+    assert!(loses_text("elsewhere", "new", Some(&known)) && loses_text("elsewhere", "new", None));
+    // A file taken out while the answer was on its way stays out.
+    db::taken_out(&id, ["a".to_string()]);
+    let sent = db::sending(&id, "new");
+    db::taken_out(&id, ["b".to_string()]);
+    db::answered(&id, "new", &sent);
+    assert_eq!(db::on_server(&id).unwrap(), db::OnServer { texts: vec![db::mark("new")], removed: vec!["b".into()] });
 }

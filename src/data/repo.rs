@@ -41,11 +41,49 @@ pub struct MemoEdit {
 pub struct Seen {
     pub content: String,
     pub files: Vec<String>,
+    /// Who can see it; None when that isn't being changed.
+    pub visibility: Option<Visibility>,
+}
+
+/// What a save made of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Saved {
+    /// Another device's text became a second memo.
+    pub second: bool,
+    /// Who can see the memo now.
+    pub visibility: Visibility,
+}
+
+/// Whether the text of [theirs], the server's version of a memo that was changed here to [here], has to become a memo of
+/// its own. Not when it is one the server got from here, or had before the change here.
+fn loses_text(theirs: &str, here: &str, before: Option<&db::OnServer>) -> bool {
+    let m = db::mark(theirs);
+    !theirs.trim().is_empty() && m != db::mark(here) && !before.is_some_and(|b| b.texts.contains(&m))
+}
+
+/// The one that fewer people can see.
+fn stricter(a: Visibility, b: Visibility) -> Visibility {
+    let n = |v: &Visibility| match v {
+        Visibility::Private => 0,
+        Visibility::Space => 1,
+        Visibility::Protected => 2,
+        Visibility::Public => 3,
+    };
+    std::cmp::min_by_key(a, b, n)
 }
 
 impl Seen {
     pub fn of(m: &MemoEntity) -> Seen {
-        Seen { content: m.content.clone(), files: m.resources.iter().map(|r| r.identifier.clone()).collect() }
+        Seen { content: m.content.clone(), files: m.resources.iter().map(|r| r.identifier.clone()).collect(), visibility: Some(m.visibility) }
+    }
+
+    /// Who can see it when [new] is saved here and it is [now] by now: a choice that wasn't touched here doesn't undo
+    /// another device's.
+    fn visibility(&self, new: Visibility, now: Visibility) -> Visibility {
+        match self.visibility {
+            Some(seen) if now != seen => if new == seen { now } else { stricter(new, now) },
+            _ => new,
+        }
     }
 
     /// Another device wrote something else in it since: not just the line ends or the space around it, which a
@@ -266,16 +304,16 @@ impl Repo {
     }
 
     /// [update_memo] for a new text that was written from what is in [seen]. What another device wrote in the memo
-    /// since isn't lost: that text becomes a memo of its own (true), and files that came with it stay.
-    pub fn update_seen(&self, id: &str, mut e: MemoEdit, seen: &Seen, defer: bool) -> Result<bool, String> {
+    /// since isn't lost: that text becomes a memo of its own, and files that came with it stay.
+    pub fn update_seen(&self, id: &str, mut e: MemoEdit, seen: &Seen, defer: bool) -> Result<Saved, String> {
         if let Some(res) = &mut e.resources {
             res.extend(db::memo_resources(id, &self.account_key).into_iter().filter(|r| !seen.files.contains(&r.identifier) && !res.iter().any(|x| x.identifier == r.identifier)).collect::<Vec<_>>());
         }
-        let (_, second) = self.update(id, e, Some(seen), defer)?;
+        let (memo, second) = self.update(id, e, Some(seen), defer)?;
         if let Some(m) = &second {
             self.enqueue_push_memo(m);
         }
-        Ok(second.is_some())
+        Ok(Saved { second: second.is_some(), visibility: memo.visibility })
     }
 
     pub fn update_memo(&self, id: &str, e: MemoEdit, defer: bool) -> Result<MemoEntity, String> {
@@ -295,7 +333,7 @@ impl Repo {
                 u.location = l.clone();
             }
             if let Some(v) = e.visibility {
-                u.visibility = v;
+                u.visibility = seen.map_or(v, |s| s.visibility(v, existing.visibility));
             }
             if let Some(p) = e.pinned {
                 u.pinned = p;
@@ -320,11 +358,11 @@ impl Repo {
         };
         if let Some(res) = &e.resources {
             let keep: HashSet<&str> = res.iter().map(|r| r.identifier.as_str()).collect();
-            for existing in db::memo_resources(id, &self.account_key) {
-                if !keep.contains(existing.identifier.as_str()) {
-                    delete_local_file(&existing);
-                    db::delete_resource(&existing.identifier);
-                }
+            let out: Vec<ResourceEntity> = db::memo_resources(id, &self.account_key).into_iter().filter(|r| !keep.contains(r.identifier.as_str())).collect();
+            db::taken_out(id, out.iter().filter_map(|r| r.remote_id.clone()));
+            for r in out {
+                delete_local_file(&r);
+                db::delete_resource(&r.identifier);
             }
             for r in res {
                 db::attach_resource(r, id, &self.account_key);
@@ -428,6 +466,7 @@ impl Repo {
                 m.needs_sync = self.pending();
                 m.last_modified = next_last_modified(&memo);
                 db::insert_memo(&m);
+                db::taken_out(mid, r.remote_id.clone());
             }
         }
         if let Some(rid) = r.remote_id.clone() {
@@ -530,8 +569,8 @@ impl Repo {
                         }
                         ok
                     }
-                    ServerStep::Push => self.push_local_memo(&local.identifier, false).await,
-                    ServerStep::Conflict => self.duplicate_conflict(&local, rm).await,
+                    ServerStep::Push => self.push_local_memo(&local.identifier, false, false).await,
+                    ServerStep::Conflict => self.keep_both(&local.identifier, rm).await,
                 };
                 if !ok && first_error.is_none() {
                     first_error = Some(self.consume_error().unwrap_or_else(|| t("Some memos couldn't be synced").into()));
@@ -576,14 +615,14 @@ impl Repo {
                 if local.is_deleted || !local.needs_sync {
                     self.keep_draft(&local);
                     self.permanently_delete(&local.identifier);
-                } else if !self.push_local_memo(&local.identifier, true).await && first_error.is_none() {
+                } else if !self.push_local_memo(&local.identifier, true, false).await && first_error.is_none() {
                     first_error = Some(self.consume_error().unwrap_or_else(|| t("Some memos couldn't be synced").into()));
                 }
                 continue;
             }
             if local.is_deleted {
                 self.permanently_delete(&local.identifier);
-            } else if local.needs_sync && !self.push_local_memo(&local.identifier, true).await && first_error.is_none() {
+            } else if local.needs_sync && !self.push_local_memo(&local.identifier, true, false).await && first_error.is_none() {
                 first_error = Some(self.consume_error().unwrap_or_else(|| t("Some memos couldn't be synced").into()));
             }
         }
@@ -636,12 +675,30 @@ impl Repo {
         self.pending_error.lock().unwrap().take()
     }
 
-    async fn push_local_memo(&self, id: &str, force_create: bool) -> bool {
+    /// [ask]: the server's list wasn't read just now, so another device may have changed the memo since the last sync;
+    /// the server is asked for it first.
+    async fn push_local_memo(&self, id: &str, force_create: bool, ask: bool) -> bool {
         *self.pending_error.lock().unwrap() = None;
         let Some(local) = db::get_memo(id, &self.account_key) else { return true };
         if db::in_doubt(id) && !local.is_deleted {
             // Only a full sync, which sees what the server has.
             return true;
+        }
+        if let Some(rid) = local.remote_id.as_ref().filter(|_| ask && !force_create) {
+            match self.remote.find_memo(rid).await {
+                Ok(Some(there)) if has_remote_changed(&local, &there) => {
+                    if !local.is_deleted {
+                        return Box::pin(self.keep_both(id, &there)).await;
+                    }
+                    // Deleted here, written on there: it comes back with the new text, as in a sync.
+                    if loses_text(&there.content, &local.content, db::on_server(id).as_ref()) {
+                        self.apply_remote(&there, Some(id), false, Some(local.last_modified));
+                        return true;
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => return self.try_remote::<()>(Err(e)),
+            }
         }
         if local.is_deleted {
             if let Some(rid) = &local.remote_id {
@@ -661,7 +718,7 @@ impl Repo {
                     let Some(l) = db::get_memo(id, &self.account_key) else { return true };
                     if !ours && l.remote_id.is_some() {
                         // Changed there since: both stay.
-                        return Box::pin(self.duplicate_conflict(&l, &rm)).await;
+                        return Box::pin(self.keep_both(id, &rm)).await;
                     }
                     force_create &= l.remote_id.is_none();
                     local = l;
@@ -683,16 +740,19 @@ impl Repo {
         let location_change = |l: &MemoEntity| if self.remote.supports_location() { Some(l.location.clone()) } else { None };
         if !force_create {
             if let Some(rid) = &local.remote_id {
+                let sent = db::sending(id, &local.content);
                 let r = self
                     .remote
                     .update_memo(rid, MemoChange { content: Some(local.content.clone()), resources: Some(ids.clone()), visibility: Some(local.visibility), pinned: Some(local.pinned), archived: Some(local.archived), location: location_change(&local) })
                     .await;
                 let Ok(mut updated) = r.map_err(|e| self.try_remote::<()>(Err(e))) else { return false };
                 updated.archived = local.archived;
+                db::answered(id, &updated.content, &sent);
                 self.reconcile(&local, &updated, false);
                 return true;
             }
         }
+        let sending = db::sending(id, &local.content);
         let own_id = db::record_sent(id, &sent_hash(&local.content, local.visibility, ids.clone()));
         let created = self.remote.create_memo(&own_id, &local.content, local.visibility, &ids, Some(local.date), if self.remote.supports_location() { local.location.clone() } else { None }).await;
         match &created {
@@ -702,6 +762,7 @@ impl Repo {
             _ => {}
         }
         let Ok(mut remote_memo) = created.map_err(|e| self.try_remote::<()>(Err(e))) else { return false };
+        db::answered(id, &remote_memo.content, &sending);
         let created_id = remote_memo.remote_id.clone();
         // A new memo can't be created pinned or archived; set those right after.
         if local.pinned || local.archived {
@@ -754,35 +815,68 @@ impl Repo {
         as_sent
     }
 
-    async fn duplicate_conflict(&self, local: &MemoEntity, rm: &RemoteMemo) -> bool {
-        let mut copy = local.clone();
-        copy.identifier = uuid();
-        copy.remote_id = None;
-        copy.needs_sync = true;
-        copy.is_deleted = false;
-        copy.last_synced_at = None;
-        copy.last_modified = now_ms();
-        // The copy gets its own copies of the files: an attachment on the server belongs to one memo
-        // only, so they're uploaded again. A file that's only on the server stays with the server's memo.
-        let mut own = vec![];
-        for r in db::memo_resources(&local.identifier, &self.account_key) {
-            let Some(file) = existing_local_file(&r) else { continue };
-            let id = uuid();
-            match files::save_file(&self.account_key, &file, &format!("{id}_{}", r.filename)) {
-                Ok(uri) => own.push(ResourceEntity { identifier: id, remote_id: None, uri: uri.clone(), local_uri: Some(uri), memo_id: Some(copy.identifier.clone()), ..r }),
-                // (The storage is full. This one is nowhere else: nothing changes until it can be copied.)
-                Err(e) if r.remote_id.is_none() => {
-                    own.iter().for_each(delete_local_file);
-                    return self.try_remote::<()>(Err(ApiError::api(e.to_string())));
-                }
-                Err(_) => {}
+    /// The memo [id] was changed here and, as [theirs], on another device. What is here stays in it with its files, also
+    /// because an editor may be open on it. The other text becomes a second memo; files that came with it stay with the
+    /// first one: an attachment on the server belongs to one memo only.
+    async fn keep_both(&self, id: &str, theirs: &RemoteMemo) -> bool {
+        for _ in 0..MAX_RECONCILE_ATTEMPTS {
+            // (Deleted meanwhile: that is sent by itself.)
+            let Some(local) = db::get_memo(id, &self.account_key).filter(|m| !m.is_deleted) else { return true };
+            let second = loses_text(&theirs.content, &local.content, db::on_server(id).as_ref()).then(|| MemoEntity {
+                identifier: uuid(),
+                remote_id: None,
+                content: theirs.content.clone(),
+                date: theirs.date,
+                visibility: theirs.visibility,
+                // (One of the two is enough.)
+                pinned: false,
+                archived: theirs.archived,
+                needs_sync: true,
+                is_deleted: false,
+                last_modified: now_ms(),
+                last_synced_at: None,
+                location: theirs.location.clone(),
+                resources: vec![],
+                account_key: self.account_key.clone(),
+            });
+            let mut first = local.clone();
+            first.remote_id = Some(theirs.remote_id.clone());
+            first.last_synced_at = Some(theirs.updated_at.unwrap_or(theirs.date));
+            first.needs_sync = true;
+            first.last_modified = next_last_modified(&local);
+            // Never seen by more people than either side wants.
+            first.visibility = stricter(local.visibility, theirs.visibility);
+            let files = theirs.resources.iter().map(|r| self.from_server(r, uuid(), id, None)).collect();
+            if !db::keep_both(&first, second.as_ref(), files, &theirs.content, local.last_modified) {
+                continue;
             }
+            db::no_doubt(id);
+            let sent = self.push_local_memo(id, false, false).await;
+            let error = self.consume_error();
+            let other = match &second {
+                Some(m) => self.push_local_memo(&m.identifier, true, false).await,
+                None => true,
+            };
+            if error.is_some() {
+                *self.pending_error.lock().unwrap() = error;
+            }
+            return sent && other;
         }
-        db::insert_memo(&copy);
-        own.iter().for_each(db::insert_resource);
-        self.apply_remote(rm, Some(&local.identifier), false, None);
-        db::no_doubt(&local.identifier);
-        self.push_local_memo(&copy.identifier, true).await
+        false
+    }
+
+    fn from_server(&self, r: &RemoteResource, identifier: String, memo_id: &str, local_uri: Option<String>) -> ResourceEntity {
+        ResourceEntity {
+            identifier,
+            remote_id: Some(r.remote_id.clone()),
+            account_key: self.account_key.clone(),
+            date: r.date,
+            filename: r.filename.clone(),
+            uri: r.uri.clone(),
+            local_uri,
+            mime_type: r.mime_type.clone(),
+            memo_id: Some(memo_id.into()),
+        }
     }
 
     fn reconcile(&self, pushed: &MemoEntity, rm: &RemoteMemo, keep_local: bool) {
@@ -909,17 +1003,7 @@ impl Repo {
             let kept = existing.and_then(|e| {
                 e.local_uri.as_deref().filter(|u| files::own_existing(u).is_some()).or_else(|| Some(e.uri.as_str()).filter(|u| files::own_existing(u).is_some())).map(str::to_string)
             });
-            db::insert_resource(&ResourceEntity {
-                identifier: existing.map(|e| e.identifier.clone()).unwrap_or_else(uuid),
-                remote_id: Some(res.remote_id.clone()),
-                account_key: self.account_key.clone(),
-                date: res.date,
-                filename: res.filename.clone(),
-                uri: res.uri.clone(),
-                local_uri: kept,
-                mime_type: res.mime_type.clone(),
-                memo_id: Some(local_id.clone()),
-            });
+            db::insert_resource(&self.from_server(res, existing.map(|e| e.identifier.clone()).unwrap_or_else(uuid), &local_id, kept));
         }
         true
     }
@@ -967,7 +1051,7 @@ impl Repo {
 
     fn enqueue_push_memo(&self, id: &str) {
         let id = id.to_string();
-        self.enqueue(t("Couldn't sync a memo"), move |me| Box::pin(async move { me.push_local_memo(&id, false).await }));
+        self.enqueue(t("Couldn't sync a memo"), move |me| Box::pin(async move { me.push_local_memo(&id, false, true).await }));
     }
 
     fn enqueue_push_resource(&self, id: &str) {

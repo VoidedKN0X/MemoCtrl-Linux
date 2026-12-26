@@ -179,6 +179,13 @@ impl MemosV0 {
         Ok(list.into_iter().map(|m| self.convert(m)).collect())
     }
 
+    pub async fn find_memo(&self, remote_id: &str) -> Result<RemoteMemo> {
+        let id: i64 = remote_id.parse().map_err(|_| ApiError::api(t("Unknown memo")))?;
+        let m: V0Memo = fetch_json(self.req(reqwest::Method::GET, self.url(&format!("api/v1/memo/{id}")))).await?;
+        // (An answer with nothing but its number says nothing about the memo.)
+        if m.id != id || (m.updated_ts == 0 && m.created_ts == 0) { Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?"))) } else { Ok(self.convert(m)) }
+    }
+
     pub async fn list_explore(&self, page_size: usize, token: Option<String>) -> Result<(Vec<RemoteMemo>, Option<String>)> {
         let offset: usize = token.and_then(|t| t.parse().ok()).unwrap_or(0);
         let mut u = self.url("api/v1/memo/all");

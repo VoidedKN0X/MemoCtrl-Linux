@@ -295,11 +295,15 @@ impl State {
     /// Saves what was written here in memo [id]; what another device wrote there meanwhile stays, as a second memo.
     fn update(&self, id: &str, e: MemoEdit, defer: bool) {
         let text = e.content.clone().unwrap_or_default();
-        let seen = self.seen.borrow().clone().unwrap_or(Seen { content: text.clone(), files: vec![] });
+        let seen = self.seen.borrow().clone().unwrap_or(Seen { content: text.clone(), files: vec![], visibility: None });
         match self.repo.update_seen(id, e, &seen, defer) {
-            Ok(second) => {
-                self.seen.replace(Some(Seen { content: text, ..seen }));
-                if second {
+            Ok(saved) => {
+                self.seen.replace(Some(Seen { content: text, visibility: Some(saved.visibility), ..seen }));
+                // Another device chose who can see it, and nothing else was chosen here.
+                if self.visibility.replace(saved.visibility) != saved.visibility {
+                    update_visibility_button(self);
+                }
+                if saved.second {
                     self.win.toast(t("Changed on another device too. That text is now a second memo."));
                 }
             }
