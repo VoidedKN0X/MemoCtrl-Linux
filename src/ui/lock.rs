@@ -392,6 +392,36 @@ fn forgot(win: &Window, pad: Option<Rc<Pad>>) {
     }));
 }
 
+/// Whether this page is the one that shows (and wasn't left with the back button).
+fn in_front(page: &adw::NavigationPage) -> bool {
+    page.ancestor(adw::NavigationView::static_type()).and_downcast::<adw::NavigationView>().is_some_and(|v| v.visible_page().as_ref() == Some(page))
+}
+
+/// The page can't be left while this lives: what was confirmed is being done.
+struct Stay(adw::NavigationPage, Option<adw::NavigationView>);
+
+impl Stay {
+    fn new(page: &adw::NavigationPage) -> Self {
+        let s = Self(page.clone(), page.ancestor(adw::NavigationView::static_type()).and_downcast());
+        s.can_leave(false);
+        s
+    }
+
+    // (can-pop is for keys and swipes only: a back button uses the action.)
+    fn can_leave(&self, yes: bool) {
+        self.0.set_can_pop(yes);
+        if let Some(v) = &self.1 {
+            v.action_set_enabled("navigation.pop", yes);
+        }
+    }
+}
+
+impl Drop for Stay {
+    fn drop(&mut self) {
+        self.can_leave(true);
+    }
+}
+
 /// A PIN flow page: [steps] decides what happens with each PIN entered.
 fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, verify_only: bool, finish: Rc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>>) {
     // 0 = current PIN, 1 = new PIN, 2 = repeat
@@ -414,12 +444,15 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                 }
             };
             let do_finish = {
-                let (p, finish) = (p.clone(), finish.clone());
+                let (p, finish, pgc) = (p.clone(), finish.clone(), pgc.clone());
                 move |pin: String| {
                     p.set_enabled(false);
                     let (p2, finish, close) = (p.clone(), finish.clone(), close.clone());
+                    let stay = pgc.borrow().as_ref().map(Stay::new);
                     rt::spawn_local(async move {
-                        if finish(pin).await {
+                        let ok = finish(pin).await;
+                        drop(stay);
+                        if ok {
                             close();
                         } else {
                             p2.set_enabled(true);
@@ -433,10 +466,15 @@ fn flow_page(win: &Window, title: &str, intro: String, verify_current: bool, ver
                 0 => {
                     p.set_enabled(false);
                     let (p2, step, intro, do_finish) = (p.clone(), step.clone(), intro2.clone(), do_finish.clone());
+                    let pgc = pgc.clone();
                     rt::spawn_local(async move {
                         let r = rt::run(lock::unlock_with_pin(pin.clone())).await;
                         p2.set_enabled(true);
                         p2.clear();
+                        // Left while the PIN was checked: nothing is turned on or off any more.
+                        if !pgc.borrow().as_ref().is_some_and(in_front) {
+                            return;
+                        }
                         if r == PinResult::Ok {
                             if verify_only {
                                 do_finish(pin);
