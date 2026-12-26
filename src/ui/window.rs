@@ -113,6 +113,12 @@ impl Window {
                 crate::bg::set_foreground(true);
                 // A sync every time you come back to the app.
                 accounts::sync_in_background();
+                me.tell_second();
+            }
+        });
+        win.connect_visible_dialog_notify(|_| {
+            if let Some(me) = Window::current() {
+                me.tell_second();
             }
         });
         let this = Self(Rc::new(Inner {
@@ -363,9 +369,10 @@ impl Window {
         crate::ui::lock::lock_screen(self);
     }
 
-    /// Another device's text became a second memo: told once, and never over the lock.
+    /// Another device's text became a second memo: told once, when you can see it. Not over the lock, and not
+    /// while another app or a dialog is in front (the lock itself only comes on when you return).
     fn tell_second(&self) {
-        if !lock::is_locked() && SECOND.replace(false) {
+        if !lock::is_locked() && self.0.win.is_active() && self.0.win.visible_dialog().is_none() && SECOND.replace(false) {
             self.toast(t("Changed on another device too. That text is now a second memo."));
         }
     }
