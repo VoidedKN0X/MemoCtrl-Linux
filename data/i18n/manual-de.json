@@ -1,4 +1,5 @@
 {
+"Touch the fingerprint sensor": "Berühre den Fingerabdrucksensor",
 "The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.": "Der Server hat diese Änderung an eine andere Adresse weitergeleitet ({host}), sie wurde also nicht ausgeführt. Prüfe die Serveradresse in MemoCtrl.",
  "Certificate password": "Passwort des Zertifikats",
  "Checking…": "Wird geprüft…",
