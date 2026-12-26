@@ -15,7 +15,7 @@ use gtk::{gio, glib};
 
 use crate::api::{Location, Visibility};
 use crate::data::db::{MemoEntity, ResourceEntity};
-use crate::data::repo::{MemoEdit, Repo};
+use crate::data::repo::{MemoEdit, Repo, Seen};
 use crate::data::{accounts, files, prefs};
 use crate::i18n::{f, t};
 use crate::rt;
@@ -210,6 +210,8 @@ struct State {
     resources: RefCell<Vec<ResourceEntity>>,
     autosave_id: RefCell<Option<String>>,
     baseline: RefCell<Option<MemoEntity>>,
+    /// The memo as this editor last read or saved it.
+    seen: RefCell<Option<Seen>>,
     dirty: Cell<bool>,
     exiting: Cell<bool>,
     busy: Cell<bool>,
@@ -284,13 +286,24 @@ impl State {
         match id {
             None => {
                 let m = self.repo.create_memo(&text, vis, &self.resources.borrow(), true, loc, None, false, false);
+                self.seen.replace(Some(Seen::of(&m)));
                 self.autosave_id.replace(Some(m.identifier));
             }
-            Some(id) => {
-                if self.repo.update_memo(&id, MemoEdit { content: Some(text), visibility: Some(vis), location: Some(loc), ..Default::default() }, true).is_err() {
-                    self.keep_as_new();
+            Some(id) => self.update(&id, MemoEdit { content: Some(text), visibility: Some(vis), location: Some(loc), ..Default::default() }, true),
+        }
+    }
+    /// Saves what was written here in memo [id]; what another device wrote there meanwhile stays, as a second memo.
+    fn update(&self, id: &str, e: MemoEdit, defer: bool) {
+        let text = e.content.clone().unwrap_or_default();
+        let seen = self.seen.borrow().clone().unwrap_or(Seen { content: text.clone(), files: vec![] });
+        match self.repo.update_seen(id, e, &seen, defer) {
+            Ok(second) => {
+                self.seen.replace(Some(Seen { content: text, ..seen }));
+                if second {
+                    self.win.toast(t("Changed on another device too. That text is now a second memo."));
                 }
             }
+            Err(_) => self.keep_as_new(),
         }
     }
     /// The memo is gone (deleted on another device while it was open here): nothing written is dropped.
@@ -299,6 +312,7 @@ impl State {
             return;
         }
         let m = self.repo.keep_as_new(&self.text(), self.visibility.get(), &self.resources.borrow(), self.location.borrow().clone());
+        self.seen.replace(Some(Seen::of(&m)));
         self.resources.replace(m.resources);
         self.autosave_id.replace(Some(m.identifier));
         self.win.toast(t("This memo was deleted meanwhile. Your text is saved as a new memo."));
@@ -334,7 +348,8 @@ impl State {
         }
     }
     fn draft(&self) -> prefs::Draft {
-        prefs::Draft { content: self.text(), location: self.location.borrow().clone() }
+        let from = self.memo_id.as_ref().and_then(|_| self.seen.borrow().as_ref().map(|s| s.content.clone()));
+        prefs::Draft { content: self.text(), location: self.location.borrow().clone(), from }
     }
     fn changed(self: &Rc<Self>) {
         self.update_post();
@@ -397,6 +412,7 @@ pub fn open(win: &Window, start: Start) {
         resources: RefCell::new(vec![]),
         autosave_id: RefCell::new(memo_id.clone()),
         baseline: RefCell::new(None),
+        seen: RefCell::new(None),
         dirty: Cell::new(false),
         exiting: Cell::new(false),
         busy: Cell::new(false),
@@ -669,6 +685,7 @@ pub fn open(win: &Window, start: Start) {
     match (&row, start) {
         (Some(m), _) => {
             st.baseline.replace(Some(m.clone()));
+            st.seen.replace(Some(Seen::of(m)));
             st.resources.replace(m.resources.clone());
             st.location.replace(m.location.clone());
             st.visibility.set(m.visibility);
@@ -678,6 +695,9 @@ pub fn open(win: &Window, start: Start) {
             if !kept.content.is_empty() {
                 buffer.set_text(&kept.content);
                 st.location.replace(kept.location);
+                if let (Some(from), Some(s)) = (kept.from, st.seen.borrow_mut().as_mut()) {
+                    s.content = from;
+                }
                 prefs::clear_draft(&st.draft_key());
                 win.toast(t("Restored your unsaved changes"));
             }
@@ -767,7 +787,13 @@ fn upload_all(st: &Rc<State>, paths: Vec<PathBuf>) {
         let mime = files::mime_for(&name);
         let memo = st.autosave_id.borrow().clone();
         match st.repo.create_resource(&name, mime.as_deref(), &p, memo.as_deref()) {
-            Ok(r) => st.resources.borrow_mut().push(r),
+            Ok(r) => {
+                // (Of this editor: taken out again before saving, it doesn't come back as another device's.)
+                if let Some(s) = st.seen.borrow_mut().as_mut() {
+                    s.files.push(r.identifier.clone());
+                }
+                st.resources.borrow_mut().push(r)
+            }
             Err(e) => st.win.toast(&f("Couldn't add the file: {error}", &[("error", &e)])),
         }
     }
@@ -971,10 +997,7 @@ fn submit(st: &Rc<State>) {
         }
         Ok(())
     } else if let Some(base) = st.baseline.borrow().clone() {
-        let saved = st.repo.update_memo(&base.identifier, MemoEdit { content: Some(st.text()), resources: Some(st.resources.borrow().clone()), visibility: Some(st.visibility.get()), location: Some(st.location.borrow().clone()), pinned: None }, false);
-        if saved.is_err() {
-            st.keep_as_new();
-        }
+        st.update(&base.identifier, MemoEdit { content: Some(st.text()), resources: Some(st.resources.borrow().clone()), visibility: Some(st.visibility.get()), location: Some(st.location.borrow().clone()), pinned: None }, false);
         Ok(())
     } else {
         st.repo.create_memo(&st.text(), st.visibility.get(), &st.resources.borrow(), false, st.location.borrow().clone(), None, false, false);

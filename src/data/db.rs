@@ -269,11 +269,19 @@ pub fn insert_memo(memo: &MemoEntity) {
 /// Writes [memo] only if its stored row still has [expected] as lastModified (nothing wrote it since
 /// the caller read it). False, and nothing written, otherwise or when the row is gone.
 pub fn insert_memo_if_unchanged(memo: &MemoEntity, expected: i64) -> bool {
+    insert_two_if_unchanged(memo, None, expected)
+}
+
+/// The same, with a [second] new memo in the same write: never the one without the other.
+pub fn insert_two_if_unchanged(memo: &MemoEntity, second: Option<&MemoEntity>, expected: i64) -> bool {
     let ok = with(|s| match s.memos.get_mut(&memo.identifier) {
         Some(cur) if cur.account_key == memo.account_key && cur.last_modified == expected => {
             let mut m = memo.clone();
             m.resources.clear();
             *cur = m;
+            if let Some(x) = second {
+                s.memos.insert(x.identifier.clone(), MemoEntity { resources: vec![], ..x.clone() });
+            }
             true
         }
         _ => false,

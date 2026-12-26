@@ -165,6 +165,9 @@ pub fn set_autostart(on: bool) {
 pub struct Draft {
     pub content: String,
     pub location: Option<Location>,
+    /// The text of the memo these changes were made in (not for a new memo).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 fn drafts_path() -> PathBuf {

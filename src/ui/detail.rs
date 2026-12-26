@@ -165,7 +165,7 @@ pub fn remote_memo_body(win: &Window, memo: &RemoteMemo, server: &str, can_tick:
                 let local = db::get_memo_by_remote(&m2.remote_id, &s.repo.account_key).filter(|l| !l.is_deleted);
                 // Your own memo that is also on the phone: changed there first and synced, like in your timeline.
                 let ok = match local {
-                    Some(l) => s.repo.update_memo(&l.identifier, crate::data::repo::MemoEdit { content: Some(content.clone()), ..Default::default() }, false).is_ok(),
+                    Some(l) => crate::ui::memos::change_text(&s.repo, &l.identifier, m2.content.clone(), content.clone()),
                     None => {
                         let (r, id, c) = (s.remote().clone(), m2.remote_id.clone(), content.clone());
                         match rt::run(async move { r.update_memo(&id, crate::api::MemoChange { content: Some(c), ..Default::default() }).await }).await {

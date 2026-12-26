@@ -136,11 +136,20 @@ pub fn tag_chips(win: &Window, content: &str) -> Option<gtk::Widget> {
     Some(fb.upcast())
 }
 
+/// A new text for a memo whose text was [old] on the screen. False: the memo is gone.
+pub fn change_text(repo: &crate::data::repo::Repo, id: &str, old: String, new: String) -> bool {
+    let r = repo.update_seen(id, crate::data::repo::MemoEdit { content: Some(new), ..Default::default() }, &crate::data::repo::Seen { content: old, files: vec![] }, false);
+    if let (Ok(true), Some(w)) = (&r, Window::current()) {
+        w.toast(t("Changed on another device too. That text is now a second memo."));
+    }
+    r.is_ok()
+}
+
 /// Ticks or unticks a "- [ ]" task: only the box itself changes in the memo's text.
 fn toggle_task(memo_id: String, content: String, checked: bool, range: std::ops::Range<usize>) {
     let Some(new) = markdown::toggled_task_text(&content, checked, range) else { return };
     if let Some(s) = accounts::active() {
-        let _ = s.repo.update_memo(&memo_id, crate::data::repo::MemoEdit { content: Some(new), ..Default::default() }, false);
+        let _ = change_text(&s.repo, &memo_id, content, new);
     }
 }
 

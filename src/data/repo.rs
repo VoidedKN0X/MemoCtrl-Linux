@@ -36,6 +36,27 @@ pub struct MemoEdit {
     pub location: Option<Option<Location>>,
 }
 
+/// A memo as whoever changes it last saw it: its text, and the ids of its files.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub content: String,
+    pub files: Vec<String>,
+}
+
+impl Seen {
+    pub fn of(m: &MemoEntity) -> Seen {
+        Seen { content: m.content.clone(), files: m.resources.iter().map(|r| r.identifier.clone()).collect() }
+    }
+
+    /// Another device wrote something else in it since: not just the line ends or the space around it, which a
+    /// server may change by itself.
+    fn overtaken(&self, now: &str, new: &str) -> bool {
+        let plain = |s: &str| s.replace("\r\n", "\n").trim().to_string();
+        let now = plain(now);
+        !now.is_empty() && now != plain(&self.content) && now != plain(new)
+    }
+}
+
 pub struct Repo {
     pub remote: Remote,
     pub account_key: String,
@@ -244,9 +265,27 @@ impl Repo {
         self.get_memo(&memo.identifier).unwrap_or(memo)
     }
 
+    /// [update_memo] for a new text that was written from what is in [seen]. What another device wrote in the memo
+    /// since isn't lost: that text becomes a memo of its own (true), and files that came with it stay.
+    pub fn update_seen(&self, id: &str, mut e: MemoEdit, seen: &Seen, defer: bool) -> Result<bool, String> {
+        if let Some(res) = &mut e.resources {
+            res.extend(db::memo_resources(id, &self.account_key).into_iter().filter(|r| !seen.files.contains(&r.identifier) && !res.iter().any(|x| x.identifier == r.identifier)).collect::<Vec<_>>());
+        }
+        let (_, second) = self.update(id, e, Some(seen), defer)?;
+        if let Some(m) = &second {
+            self.enqueue_push_memo(m);
+        }
+        Ok(second.is_some())
+    }
+
     pub fn update_memo(&self, id: &str, e: MemoEdit, defer: bool) -> Result<MemoEntity, String> {
+        self.update(id, e, None, defer).map(|r| r.0)
+    }
+
+    /// The memo as it is now, and the id of the second one with the text that would have been lost ([update_seen]).
+    fn update(&self, id: &str, e: MemoEdit, seen: Option<&Seen>, defer: bool) -> Result<(MemoEntity, Option<String>), String> {
         // Compare-and-set, so a push landing between the read and the write isn't overwritten.
-        loop {
+        let second = loop {
             let existing = db::get_memo(id, &self.account_key).ok_or_else(|| t("This memo no longer exists").to_string())?;
             let mut u = existing.clone();
             if let Some(c) = &e.content {
@@ -264,10 +303,21 @@ impl Repo {
             u.needs_sync = self.pending();
             u.is_deleted = false;
             u.last_modified = next_last_modified(&existing);
-            if db::insert_memo_if_unchanged(&u, existing.last_modified) {
-                break;
+            // (Its files stay with the first one.)
+            let second = seen.filter(|s| s.overtaken(&existing.content, &u.content)).map(|_| MemoEntity {
+                identifier: uuid(),
+                remote_id: None,
+                pinned: false,
+                needs_sync: self.pending(),
+                last_modified: now_ms(),
+                last_synced_at: None,
+                resources: vec![],
+                ..existing.clone()
+            });
+            if db::insert_two_if_unchanged(&u, second.as_ref(), existing.last_modified) {
+                break second.map(|m| m.identifier);
             }
-        }
+        };
         if let Some(res) = &e.resources {
             let keep: HashSet<&str> = res.iter().map(|r| r.identifier.as_str()).collect();
             for existing in db::memo_resources(id, &self.account_key) {
@@ -286,7 +336,7 @@ impl Repo {
         } else {
             self.enqueue_push_memo(id);
         }
-        self.get_memo(id).ok_or_else(|| t("This memo no longer exists").to_string())
+        self.get_memo(id).map(|m| (m, second)).ok_or_else(|| t("This memo no longer exists").to_string())
     }
 
     pub async fn flush_pending_push(&self, id: &str) {

@@ -44,5 +44,6 @@
 "MemoCtrl keeps what it couldn't read until you sign out.": "MemoCtrl behält, was nicht gelesen werden konnte, bis du dich abmeldest.",
 "The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Die Datei der App-Sperre war beschädigt, deshalb ist die App-Sperre jetzt aus. Lege wieder eine PIN fest, um sie einzuschalten.",
 "Couldn't be saved": "Konnte nicht gespeichert werden",
-"Nothing was deleted or signed out. Is this phone's storage full?": "Es wurde nichts gelöscht oder abgemeldet. Ist der Speicher dieses Telefons voll?"
+"Nothing was deleted or signed out. Is this phone's storage full?": "Es wurde nichts gelöscht oder abgemeldet. Ist der Speicher dieses Telefons voll?",
+"Changed on another device too. That text is now a second memo.": "Auch auf einem anderen Gerät geändert. Dieser Text ist jetzt ein zweites Memo."
 }

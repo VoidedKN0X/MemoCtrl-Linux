@@ -556,7 +556,7 @@ fn changes_kept_aside_outlive_their_memo() {
     let id = note(&r, "Buy bread");
     assert!(sync(&r));
     let key = prefs::edit_key(&r.account_key, &id);
-    prefs::save_draft(&key, &prefs::Draft { content: "Buy bread and milk".into(), location: None });
+    prefs::save_draft(&key, &prefs::Draft { content: "Buy bread and milk".into(), ..Default::default() });
     s.lock().unwrap().memos.clear();
     assert!(sync(&r));
     assert_eq!(here(&r), ["Buy bread and milk"]);
@@ -609,4 +609,64 @@ fn a_conflict_keeps_the_photo_that_was_not_sent() {
     assert!(sync(&r) && existing_local_file(&files[0]).is_some());
     let g = s.lock().unwrap();
     assert_eq!((g.memos.len(), g.memos[0]["attachments"].as_array().unwrap().len()), (1, 1));
+}
+
+/// The editor started from an older text: what another device wrote meanwhile becomes a second memo, once.
+#[test]
+fn a_text_written_elsewhere_meanwhile_is_not_overwritten() {
+    let (s, r) = start();
+    let id = note(&r, "Garden");
+    assert!(sync(&r));
+    let seen = Seen::of(&r.get_memo(&id).unwrap());
+    {
+        let mut g = s.lock().unwrap();
+        g.next += 100;
+        let at = time(now_ms() / 1000 + g.next);
+        (g.memos[0]["content"], g.memos[0]["updateTime"]) = (json!("Garden, there"), json!(at));
+    }
+    assert!(sync(&r));
+    assert_eq!(here(&r), ["Garden, there"]);
+    let new = |t: &str| MemoEdit { content: Some(t.into()), ..Default::default() };
+    assert_eq!(r.update_seen(&id, new("Garden, here"), &seen, true), Ok(true));
+    assert_eq!(here(&r), ["Garden, here", "Garden, there"]);
+    // The next keystroke goes on from its own text.
+    let own = Seen { content: "Garden, here".into(), files: vec![] };
+    assert_eq!(r.update_seen(&id, new("Garden, here."), &own, true), Ok(false));
+    assert!(sync(&r));
+    let mut there: Vec<String> = s.lock().unwrap().memos.iter().map(|m| m["content"].as_str().unwrap().to_string()).collect();
+    there.sort();
+    assert_eq!(there, ["Garden, here.", "Garden, there"]);
+    // Gone meanwhile: the editor keeps the text as a new memo itself.
+    r.delete_memo(&id);
+    assert!(sync(&r));
+    assert!(r.update_seen(&id, new("x"), &own, true).is_err());
+}
+
+#[test]
+fn only_another_text_counts_as_overtaken() {
+    let s = Seen { content: "a\nb".into(), files: vec![] };
+    assert!(!s.overtaken("a\r\nb\n", "new") && !s.overtaken("new ", "new") && !s.overtaken(" ", "new"));
+    assert!(s.overtaken("a\nc", "new"));
+}
+
+/// A file another device added to the memo stays when the editor, which didn't know it, saves.
+#[test]
+fn a_file_added_elsewhere_stays() {
+    let (_s, r) = start();
+    let id = note(&r, "Garden");
+    file(&r, &id);
+    let seen = Seen::of(&r.get_memo(&id).unwrap());
+    file(&r, &id);
+    let e = MemoEdit { content: Some("Garden".into()), resources: Some(vec![]), ..Default::default() };
+    assert_eq!(r.update_seen(&id, e.clone(), &seen, true), Ok(false));
+    let there = db::memo_resources(&id, &r.account_key);
+    assert_eq!(there.len(), 1);
+    // Attached in the editor (it knows that one) and taken out again: gone, the other device's stays.
+    file(&r, &id);
+    let own = db::memo_resources(&id, &r.account_key).into_iter().find(|x| x.identifier != there[0].identifier).unwrap();
+    let seen = Seen { files: vec![own.identifier.clone()], ..seen };
+    assert_eq!(r.update_seen(&id, e, &seen, true), Ok(false));
+    let left: Vec<String> = db::memo_resources(&id, &r.account_key).into_iter().map(|x| x.identifier).collect();
+    assert_eq!(left, [there[0].identifier.clone()]);
+    assert!(existing_local_file(&own).is_none());
 }

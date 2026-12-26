@@ -522,5 +522,6 @@
 "MemoCtrl keeps what it couldn't read until you sign out.": "MemoCtrl garde ce qu'il n'a pas pu lire jusqu'à ce que vous vous déconnectiez.",
 "The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Le fichier du verrouillage de l'appli était endommagé, le verrouillage est donc désactivé. Définissez à nouveau un code PIN pour l'activer.",
 "Couldn't be saved": "Impossible d'enregistrer",
-"Nothing was deleted or signed out. Is this phone's storage full?": "Rien n'a été supprimé ni déconnecté. Le stockage de ce téléphone est-il plein ?"
+"Nothing was deleted or signed out. Is this phone's storage full?": "Rien n'a été supprimé ni déconnecté. Le stockage de ce téléphone est-il plein ?",
+"Changed on another device too. That text is now a second memo.": "Modifié aussi sur un autre appareil. Ce texte est maintenant un second mémo."
 }
