@@ -310,6 +310,20 @@ impl State {
             Err(_) => self.keep_as_new(),
         }
     }
+    /// Another device chose who can see the memo: the button shows that, unless something else was chosen here.
+    fn follow_visibility(&self) {
+        let Some(id) = self.memo_id.clone().or_else(|| self.autosave_id.borrow().clone()) else { return };
+        let was = self.visibility.get();
+        let Some(m) = self.repo.get_memo(&id).filter(|m| !m.is_deleted && m.visibility != was) else { return };
+        if let Some(s) = self.seen.borrow_mut().as_mut().filter(|s| s.visibility == Some(was)) {
+            s.visibility = Some(m.visibility);
+            self.visibility.set(m.visibility);
+            if let Some(b) = self.baseline.borrow_mut().as_mut() {
+                b.visibility = m.visibility;
+            }
+            update_visibility_button(self);
+        }
+    }
     /// The memo is gone (deleted on another device while it was open here): nothing written is dropped.
     fn keep_as_new(&self) {
         if self.text().trim().is_empty() && self.resources.borrow().is_empty() {
@@ -733,6 +747,12 @@ pub fn open(win: &Window, start: Start) {
     page.connect_shown(move |_| {
         if first.replace(false) {
             v.grab_focus();
+        }
+    });
+    let weak = Rc::downgrade(&st);
+    win.on(crate::events::Event::Db, &page, move || {
+        if let Some(st) = weak.upgrade() {
+            st.follow_visibility();
         }
     });
     win.push(&page);

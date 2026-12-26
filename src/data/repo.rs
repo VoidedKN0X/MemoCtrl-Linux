@@ -104,6 +104,8 @@ pub struct Repo {
     pending_error: Mutex<Option<String>>,
     deferred: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     closed: AtomicBool,
+    /// A second memo was made of another device's text, and that isn't told yet.
+    second: AtomicBool,
     me: Mutex<std::sync::Weak<Repo>>,
 }
 
@@ -124,6 +126,7 @@ impl Repo {
             pending_error: Mutex::new(None),
             deferred: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
+            second: AtomicBool::new(false),
             me: Mutex::new(std::sync::Weak::new()),
         });
         *r.me.lock().unwrap() = Arc::downgrade(&r);
@@ -516,7 +519,15 @@ impl Repo {
         }
         self.refresh_unsynced();
         self.set_syncing(false);
+        self.tell_second();
         r
+    }
+
+    /// Once for everything a sync or a push did.
+    fn tell_second(&self) {
+        if self.second.swap(false, Ordering::SeqCst) {
+            send(Event::Second);
+        }
     }
 
     async fn sync_internal(&self) -> Result<(), ApiError> {
@@ -851,6 +862,7 @@ impl Repo {
                 continue;
             }
             db::no_doubt(id);
+            self.second.fetch_or(second.is_some(), Ordering::SeqCst);
             let sent = self.push_local_memo(id, false, false).await;
             let error = self.consume_error();
             let other = match &second {
@@ -1079,6 +1091,7 @@ impl Repo {
             }
             me.refresh_unsynced();
             me.set_syncing(false);
+            me.tell_second();
         });
     }
 

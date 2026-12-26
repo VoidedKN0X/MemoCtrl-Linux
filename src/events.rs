@@ -12,6 +12,8 @@ pub enum Event {
     Session,
     /// The sync status (syncing, waiting changes, last error) changed.
     Sync,
+    /// A text written on another device became a second memo.
+    Second,
     /// The server said something changed (live updates).
     Live,
     /// The memo ZIP export or import moved on.

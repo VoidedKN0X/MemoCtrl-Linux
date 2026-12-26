@@ -44,6 +44,7 @@ struct Inner {
 
 thread_local! {
     static CURRENT: RefCell<Option<Window>> = const { RefCell::new(None) };
+    static SECOND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl Window {
@@ -249,6 +250,10 @@ impl Window {
                         me.session_changed();
                         me.dispatch(Event::Session);
                     }
+                    Event::Second => {
+                        SECOND.set(true);
+                        me.tell_second();
+                    }
                     other => me.dispatch(other),
                 }
             }
@@ -358,6 +363,13 @@ impl Window {
         crate::ui::lock::lock_screen(self);
     }
 
+    /// Another device's text became a second memo: told once, and never over the lock.
+    fn tell_second(&self) {
+        if !lock::is_locked() && SECOND.replace(false) {
+            self.toast(t("Changed on another device too. That text is now a second memo."));
+        }
+    }
+
     /// After unlocking: the logins are opened again, then the main page follows.
     pub fn unlocked(&self) {
         let w = self.clone();
@@ -374,6 +386,7 @@ impl Window {
             w.0.unlocking.set(false);
             w.session_changed();
             w.tell_unread();
+            w.tell_second();
         });
     }
 
