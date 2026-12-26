@@ -323,6 +323,7 @@ pub fn manual_sync(win: &Window, allow_version: Option<String>, done: Option<Rc<
     if s.account.is_local() {
         return;
     }
+    crate::api::ask_again();
     let w = win.clone();
     rt::spawn_local(async move {
         let av = allow_version.clone();

@@ -523,5 +523,8 @@
 "The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Die Datei der App-Sperre war beschädigt, deshalb ist die App-Sperre jetzt aus. Lege wieder eine PIN fest, um sie einzuschalten.",
 "Couldn't be saved": "Konnte nicht gespeichert werden",
 "Nothing was deleted or signed out. Is this phone's storage full?": "Es wurde nichts gelöscht oder abgemeldet. Ist der Speicher dieses Telefons voll?",
-"Changed on another device too. That text is now a second memo.": "Auch auf einem anderen Gerät geändert. Dieser Text ist jetzt ein zweites Memo."
+"Changed on another device too. That text is now a second memo.": "Auch auf einem anderen Gerät geändert. Dieser Text ist jetzt ein zweites Memo.",
+"Touch the fingerprint sensor": "Berühre den Fingerabdrucksensor",
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und aktiviere das Entsperren per Fingerabdruck dann erneut.",
+"This couldn't be saved. Is this phone's storage full?": "Das konnte nicht gespeichert werden. Ist der Speicher dieses Telefons voll?"
 }

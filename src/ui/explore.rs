@@ -69,7 +69,10 @@ pub fn view(win: &Window) -> gtk::Widget {
                 } else if let Some(e) = model.error.borrow().clone() {
                     clear(&error_holder);
                     let r = reload.clone();
-                    error_holder.append(&error_view(&e, move || r(true)));
+                    error_holder.append(&error_view(&e, move || {
+                        crate::api::ask_again();
+                        r(true)
+                    }));
                     stack.set_visible_child_name("error");
                 } else if model.end.get() {
                     stack.set_visible_child_name("empty");
@@ -107,7 +110,10 @@ pub fn view(win: &Window) -> gtk::Widget {
             } else if model.error.borrow().is_some() {
                 let b = gtk::Button::builder().label(t("Couldn't load more. Try again")).css_classes(["flat"]).halign(gtk::Align::Center).build();
                 let r = reload.clone();
-                b.connect_clicked(move |_| r(false));
+                b.connect_clicked(move |_| {
+                    crate::api::ask_again();
+                    r(false);
+                });
                 footer.append(&b);
             } else if model.end.get() {
                 footer.append(&gtk::Label::builder().label(t("That's everything")).css_classes(["caption", "dim-label"]).build());

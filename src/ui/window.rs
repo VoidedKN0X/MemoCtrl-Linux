@@ -54,6 +54,7 @@ impl Window {
         toasts.set_child(Some(&nav));
         let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(294).build();
         crate::ui::cover::install(&win, &toasts);
+        rt::watch_touch(&win);
         // No text field takes the focus by itself (that pops up the phone's keyboard when a page
         // or tab opens): only after you touch the window or use its keys.
         {
@@ -140,6 +141,10 @@ impl Window {
 
     pub fn current() -> Option<Window> {
         CURRENT.with(|c| c.borrow().clone())
+    }
+    /// Calls `f` each time the window comes on the screen after it was closed.
+    pub fn on_show(&self, f: fn()) {
+        self.0.win.connect_show(move |_| f());
     }
     pub fn present(&self) {
         self.0.win.present();
@@ -245,7 +250,9 @@ impl Window {
                         // Lists reload once for a burst of writes.
                         if !me.0.db_queued.replace(true) {
                             let me2 = me.clone();
-                            glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
+                            rt::spawn_local(async move {
+                                glib::timeout_future(std::time::Duration::from_millis(80)).await;
+                                rt::finger_up().await;
                                 me2.0.db_queued.set(false);
                                 me2.dispatch(Event::Db);
                             });
@@ -277,6 +284,15 @@ impl Window {
         } else {
             self.show_main();
         }
+        let me = self.clone();
+        crate::saved::on_failure(move || {
+            let now = me.widget().is_visible() && !(crate::data::lock::enabled() && crate::data::lock::is_locked());
+            if now {
+                me.toast(crate::i18n::t("This couldn't be saved. Is this phone's storage full?"));
+            }
+            now
+        });
+        crate::saved::later();
         crate::bg::set_foreground(true);
     }
 

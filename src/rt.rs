@@ -36,6 +36,68 @@ where
     }
 }
 
+/// Since when a finger is down.
+static TOUCHED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Until when a switch that was tapped still slides over: it reports its change only after that.
+static SLIDES: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+fn touched(since: Option<std::time::Instant>) {
+    *TOUCHED.lock().unwrap_or_else(|e| e.into_inner()) = since;
+}
+
+/// Notes whether a finger (or mouse button) is down in `win`, for [`finger_up`].
+pub fn watch_touch(win: &impl gtk::prelude::IsA<gtk::Widget>) {
+    use gtk::prelude::*;
+    let c = gtk::EventControllerLegacy::new();
+    c.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let on_switch = std::cell::Cell::new(false);
+    c.connect_event(move |c, e| {
+        match e.event_type() {
+            gtk::gdk::EventType::TouchBegin | gtk::gdk::EventType::ButtonPress => {
+                on_switch.set(c.widget().is_some_and(|w| is_switch(&w, e)));
+                touched(Some(std::time::Instant::now()));
+            }
+            gtk::gdk::EventType::TouchEnd | gtk::gdk::EventType::TouchCancel | gtk::gdk::EventType::ButtonRelease => {
+                if on_switch.replace(false) {
+                    *SLIDES.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now() + std::time::Duration::from_millis(300));
+                }
+                touched(None);
+            }
+            _ => {}
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    win.add_controller(c);
+}
+
+/// Whether this press is on a switch or on the row of one.
+fn is_switch(win: &gtk::Widget, e: &gtk::gdk::Event) -> bool {
+    use adw::prelude::*;
+    let (Some((x, y)), Some(native)) = (e.position(), win.native()) else { return false };
+    let (dx, dy) = native.surface_transform();
+    let mut at = win.pick(x - dx, y - dy, gtk::PickFlags::DEFAULT);
+    while let Some(w) = at {
+        // (A row whose tap goes to its switch counts too.)
+        let row = w.downcast_ref::<adw::ActionRow>().and_then(|r| r.activatable_widget()).is_some_and(|a| a.is::<gtk::Switch>());
+        if row || w.is::<gtk::Switch>() || w.is::<adw::SwitchRow>() {
+            return true;
+        }
+        at = w.parent();
+    }
+    false
+}
+
+/// Waits for the finger to lift, before rows are built anew: one that goes away under the finger never gets its tap.
+/// (At most 15 s, for a finger that never lifts as far as the window saw.)
+pub async fn finger_up() {
+    let down = || TOUCHED.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed().as_secs() < 15)
+        || SLIDES.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| std::time::Instant::now() < t);
+    while down() {
+        gtk::glib::timeout_future(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 /// Spawns a future on the GTK main loop (for code that touches widgets).
 pub fn spawn_local<F: Future<Output = ()> + 'static>(fut: F) {
     gtk::glib::MainContext::default().spawn_local(fut);

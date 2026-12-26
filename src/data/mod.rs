@@ -7,6 +7,7 @@ pub mod db;
 pub mod files;
 #[cfg(test)]
 pub mod fake_keyring;
+pub mod fprint;
 pub mod guard;
 // (Shared files: each app uses the part it needs.)
 #[allow(dead_code)]
@@ -19,6 +20,7 @@ pub mod markdown;
 pub mod memozip;
 pub mod prefs;
 pub mod reset;
+pub mod save_as;
 pub mod repo;
 pub mod sealed;
 pub mod ziptasks;

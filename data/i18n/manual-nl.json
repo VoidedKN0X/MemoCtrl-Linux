@@ -56,5 +56,6 @@
 "The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Het bestand van de app-vergrendeling was beschadigd, dus de app-vergrendeling staat nu uit. Stel opnieuw een pincode in om ze aan te zetten.",
 "Couldn't be saved": "Kon niet worden opgeslagen",
 "Nothing was deleted or signed out. Is this phone's storage full?": "Er is niets verwijderd of afgemeld. Is de opslag van deze telefoon vol?",
-"Changed on another device too. That text is now a second memo.": "Ook op een ander apparaat gewijzigd. Die tekst is nu een tweede memo."
+"Changed on another device too. That text is now a second memo.": "Ook op een ander apparaat gewijzigd. Die tekst is nu een tweede memo.",
+"This couldn't be saved. Is this phone's storage full?": "Dit kon niet worden opgeslagen. Is de opslag van deze telefoon vol?"
 }

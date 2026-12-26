@@ -6,7 +6,7 @@ pub mod models;
 pub mod v0;
 pub mod v1;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, RwLock};
 
 use serde::de::DeserializeOwned;
@@ -282,6 +282,142 @@ impl ErrorBody {
         };
         code && self.message.as_deref().is_some_and(|m| !m.trim().is_empty() && !m.trim().eq_ignore_ascii_case("not found"))
     }
+    /// Memos itself doesn't take the token: code 16, or in the oldest versions, without a code, a message about it.
+    fn says_refused(&self) -> bool {
+        match &self.code {
+            Some(serde_json::Value::Number(n)) => n.as_i64() == Some(16),
+            Some(serde_json::Value::String(s)) => s == "16" || s == "unauthenticated",
+            Some(_) => false,
+            None => self.message.as_deref().is_some_and(|m| m.to_lowercase().contains("access token")),
+        }
+    }
+}
+
+// ---------- A refused token ----------
+
+#[derive(Default)]
+struct Known {
+    /// Memos refused them: not sent again by a timer or a page, until [ask_again], a new sign-in or a new start.
+    /// (What stands before a server may block an address after a few tries.)
+    refused: HashSet<u64>,
+    /// The server really took them.
+    taken: HashSet<u64>,
+    /// Those of saved accounts: the account and the number of its sign-in, as refused.rs keeps them.
+    saved: HashMap<u64, (String, String)>,
+}
+
+static KNOWN: std::sync::LazyLock<Mutex<Known>> = std::sync::LazyLock::new(Default::default);
+static FIRST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn known() -> std::sync::MutexGuard<'static, Known> {
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The person wants it tried again: a pull, the sync button, "Retry", a sign-in.
+pub fn ask_again() {
+    let mut k = known();
+    k.refused.clear();
+    for (account, _) in k.saved.values() {
+        crate::refused::forget(account);
+    }
+}
+
+/// A window shows: every token may go out once more.
+pub fn start_anew() {
+    known().refused.clear();
+    crate::refused::start_anew();
+}
+
+/// [token] is the one of a saved account: a refusal of it is known to the next process too (NtfyCtrl starts one for
+/// each sync). [sign_in] is a random number of that sign-in, never something made of the token.
+pub fn saved_token(host: &str, token: &str, account: &str, sign_in: &str) {
+    if let Ok(u) = reqwest::Url::parse(host) {
+        let mut k = known();
+        k.saved.retain(|_, (a, _)| a != account);
+        k.saved.insert(mark_of(&u, format!("Bearer {token}").as_bytes()), (account.into(), sign_in.into()));
+    }
+}
+
+/// Whether Memos refused this saved token before, and nobody has asked for it anew.
+pub fn is_refused(host: &str, token: &str) -> bool {
+    let Ok(u) = reqwest::Url::parse(host) else { return false };
+    let (k, m) = (known(), mark_of(&u, format!("Bearer {token}").as_bytes()));
+    k.refused.contains(&m) || k.saved.get(&m).is_some_and(|(a, n)| crate::refused::is(a, n))
+}
+
+/// Which token goes to which server; nothing for a request without one.
+fn mark(req: &reqwest::Request) -> Option<u64> {
+    Some(mark_of(req.url(), req.headers().get(reqwest::header::AUTHORIZATION)?.as_bytes()))
+}
+
+fn mark_of(url: &reqwest::Url, authorization: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (origin(url), authorization).hash(&mut h);
+    h.finish()
+}
+
+/// An error answer of the server, with its own message when it sent one.
+fn failed(status: reqwest::StatusCode, text: &str) -> ApiError {
+    let b = serde_json::from_str::<ErrorBody>(text).unwrap_or_default();
+    let generic = status.as_u16() == 404 && !b.says_not_found();
+    if let Some(m) = b.message.or(b.error).filter(|m| !m.trim().is_empty()) {
+        return ApiError::Api { message: m, status: status.as_u16(), generic };
+    }
+    let reason = status.canonical_reason().map(|r| format!(" ({r})")).unwrap_or_default();
+    ApiError::Api { message: f("Server answered {code}{reason}", &[("code", &status.as_u16()), ("reason", &reason)]), status: status.as_u16(), generic: true }
+}
+
+/// An answer to a request whose token was taken.
+fn took(status: u16) -> bool {
+    !matches!(status, 401 | 403) && status < 500
+}
+
+/// Every request with a token goes through here. One that Memos refused isn't sent again by itself, and until the
+/// server has taken it once, one request goes ahead of the others.
+pub async fn sent(client: &reqwest::Client, req: reqwest::Request) -> Result<reqwest::Response> {
+    let Some(m) = mark(&req) else { return client.execute(req).await.map_err(from_reqwest) };
+    let mut first = None;
+    if !known().taken.contains(&m) {
+        // (Not longer than this for one that gets no answer.)
+        first = tokio::time::timeout(std::time::Duration::from_secs(10), FIRST.lock()).await.ok();
+        if known().taken.contains(&m) {
+            first = None;
+        }
+    }
+    let saved = known().saved.get(&m).cloned();
+    if known().refused.contains(&m) || saved.as_ref().is_some_and(|(a, n)| crate::refused::is(a, n)) {
+        return Err(ApiError::Api { message: ApiError::TokenInvalid.message(), status: 401, generic: false });
+    }
+    let mut refused = false;
+    let answer = match client.execute(req).await {
+        Ok(resp) if resp.status() == reqwest::StatusCode::UNAUTHORIZED => {
+            let text = resp.text().await.unwrap_or_default();
+            refused = serde_json::from_str::<ErrorBody>(&text).is_ok_and(|b| b.says_refused());
+            Err(failed(reqwest::StatusCode::UNAUTHORIZED, &text))
+        }
+        r => r.map_err(from_reqwest),
+    };
+    // (No answer, or one of something in between, doesn't say whether the token is good.)
+    let took = answer.as_ref().is_ok_and(|r| took(r.status().as_u16()));
+    // (A 401 of a proxy or a VPN in between isn't the token: it goes on trying.)
+    let mut k = known();
+    drop(first);
+    if refused {
+        k.refused.insert(m);
+        k.taken.remove(&m);
+        if let Some((a, n)) = &saved {
+            crate::refused::remember(a, n);
+        }
+    } else {
+        if let Some((a, _)) = saved.filter(|_| answer.as_ref().is_ok_and(|r| r.status().is_success())) {
+            crate::refused::forget(&a);
+        }
+        if took {
+            k.taken.insert(m);
+        }
+    }
+    answer
 }
 
 /// Runs [req] and returns the answer's text and headers. Error answers become [ApiError::Api] with
@@ -291,18 +427,12 @@ pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String,
     check_cleartext(req.url())?;
     let c = clients();
     let client = if matches!(*req.method(), reqwest::Method::GET | reqwest::Method::HEAD) { c.api } else { c.changes };
-    let resp = client.execute(req).await.map_err(from_reqwest)?;
+    let resp = sent(&client, req).await?;
     let status = resp.status();
     let headers = resp.headers().clone();
     let text = resp.text().await.map_err(from_reqwest)?;
     if !status.is_success() {
-        let b = serde_json::from_str::<ErrorBody>(&text).unwrap_or_default();
-        let generic = status.as_u16() == 404 && !b.says_not_found();
-        if let Some(m) = b.message.or(b.error).filter(|m| !m.trim().is_empty()) {
-            return Err(ApiError::Api { message: m, status: status.as_u16(), generic });
-        }
-        let reason = status.canonical_reason().map(|r| format!(" ({r})")).unwrap_or_default();
-        return Err(ApiError::Api { message: f("Server answered {code}{reason}", &[("code", &status.as_u16()), ("reason", &reason)]), status: status.as_u16(), generic: true });
+        return Err(failed(status, &text));
     }
     Ok((text, headers))
 }
@@ -719,6 +849,77 @@ mod redirect_tests {
             let (base, seen) = moved(status);
             assert!(fetch_text(http().request(m.clone(), format!("{base}/old"))).await.is_ok());
             assert_eq!(*seen.lock().unwrap(), [format!("{m} /old"), format!("{m} /new")]);
+        }
+    }
+
+    /// A server that gives [said] with [status] to every request, and what it was asked.
+    fn answers(status: u16, said: &'static str) -> (String, std::sync::Arc<Mutex<usize>>) {
+        answers_at(std::net::TcpListener::bind("127.0.0.1:0").unwrap(), status, said)
+    }
+
+    fn answers_at(l: std::net::TcpListener, status: u16, said: &'static str) -> (String, std::sync::Arc<Mutex<usize>>) {
+        use std::io::{Read, Write};
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let count = std::sync::Arc::new(Mutex::new(0));
+        let n = count.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let _ = c.read(&mut [0u8; 4096]);
+                *n.lock().unwrap() += 1;
+                let _ = write!(c, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}", said.len());
+            }
+        });
+        allow_cleartext(&base);
+        (base, count)
+    }
+
+    #[tokio::test]
+    async fn a_refused_token_is_sent_once() {
+        let ask = |base: &str, token: &str| fetch_text(http().get(format!("{base}/api/v1/auth/me")).bearer_auth(token));
+        for said in [r#"{"code":16,"message":"user not authenticated","details":[]}"#, r#"{"message":"Invalid or expired access token"}"#] {
+            let (base, count) = answers(401, said);
+            // Several at once, as at a start: one goes ahead, and the others aren't sent.
+            let r = futures_util::join!(ask(&base, "old"), ask(&base, "old"), ask(&base, "old"));
+            for e in [r.0, r.1, r.2, ask(&base, "old").await] {
+                assert!(e.unwrap_err().is_unauthorized());
+            }
+            assert_eq!(*count.lock().unwrap(), 1, "{said}");
+            // Another token, and a request without one, go out.
+            assert!(ask(&base, "new").await.is_err() && fetch_text(http().get(&base)).await.is_err());
+            assert_eq!(*count.lock().unwrap(), 3);
+            // Asked for by a tap: once more.
+            ask_again();
+            assert!(ask(&base, "old").await.is_err() && ask(&base, "old").await.is_err());
+            assert_eq!(*count.lock().unwrap(), 4);
+        }
+        // The token of a saved account: the next process knows it too, until somebody signs in or asks again.
+        let (base, count) = answers(401, r#"{"code":16,"message":"user not authenticated"}"#);
+        let next_process = || known().refused.clear();
+        saved_token(&base, "old", "memos:test:users/1", "one");
+        assert!(ask(&base, "old").await.is_err() && is_refused(&base, "old"));
+        next_process();
+        assert!(ask(&base, "old").await.unwrap_err().is_unauthorized());
+        assert_eq!(*count.lock().unwrap(), 1);
+        saved_token(&base, "old", "memos:test:users/1", "two");
+        assert!(!is_refused(&base, "old") && ask(&base, "old").await.is_err());
+        next_process();
+        ask_again();
+        assert!(ask(&base, "old").await.is_err());
+        assert_eq!(*count.lock().unwrap(), 3);
+        // At first there is no connection, and then the token is refused: still one request.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let base = format!("http://{closed}");
+        allow_cleartext(&base);
+        assert!(matches!(ask(&base, "old").await, Err(ApiError::Network(_))));
+        let count = answers_at(std::net::TcpListener::bind(closed).unwrap(), 401, r#"{"code":16,"message":"user not authenticated"}"#).1;
+        let r = futures_util::join!(ask(&base, "old"), ask(&base, "old"), ask(&base, "old"));
+        assert!(r.0.is_err() && r.1.is_err() && r.2.is_err());
+        assert_eq!(*count.lock().unwrap(), 1);
+        // What stands in between isn't Memos: it goes on trying.
+        for (status, said) in [(401, "<html>Sign in</html>"), (401, ""), (401, r#"{"message":"Unauthorized"}"#), (403, r#"{"code":7,"message":"permission denied"}"#), (502, r#"{"code":16,"message":"x"}"#)] {
+            let (base, count) = answers(status, said);
+            assert!(ask(&base, "old").await.is_err() && ask(&base, "old").await.is_err());
+            assert_eq!(*count.lock().unwrap(), 2, "{status} {said}");
         }
     }
 }

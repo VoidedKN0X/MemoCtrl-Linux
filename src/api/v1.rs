@@ -1098,7 +1098,7 @@ impl MemosV1 {
         let req = self.get(self.api("sse")).header("Accept", "text/event-stream").build().map_err(from_reqwest)?;
         check_cleartext(req.url())?;
         // A client without the read timeout: the stream stays open and silent between events.
-        let resp = http().execute(req).await.map_err(from_reqwest)?;
+        let resp = sent(&http(), req).await?;
         if !resp.status().is_success() {
             let s = resp.status().as_u16();
             return Err(ApiError::Api { message: crate::i18n::f("Server answered {code}{reason}", &[("code", &s), ("reason", &"")]), status: s, generic: true });

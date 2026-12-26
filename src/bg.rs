@@ -138,6 +138,10 @@ fn sync(work: Option<ntfyctrl::Work>) {
     if session.account.is_local() {
         return;
     }
+    // Memos refused the token before, and that was told: nothing goes out before somebody opens MemoCtrl.
+    if crate::api::is_refused(&session.account.host, &session.token) {
+        return;
+    }
     let monitor = gio::NetworkMonitor::default();
     if !monitor.is_network_available() || (p.sync_wifi_only && monitor.is_network_metered()) {
         return;
@@ -150,6 +154,7 @@ fn sync(work: Option<ntfyctrl::Work>) {
             return;
         }
         LAST_BG_SYNC.store(crate::util::now_ms(), Ordering::SeqCst);
+        let (host, token) = (session.account.host.clone(), session.token.clone());
         let ok = rt::run(async move {
             match accounts::check_sync(true, None).await {
                 accounts::SyncCheck::Allowed => session.repo.sync().await.is_ok(),
@@ -157,10 +162,11 @@ fn sync(work: Option<ntfyctrl::Work>) {
             }
         })
         .await;
-        if ok {
+        let refused = crate::api::is_refused(&host, &token);
+        if ok && !refused {
             withdraw(NOTICE);
         } else if prefs::load().sync_failure_notice {
-            notify_failure();
+            notify_failure(refused);
         }
         RUNNING.with(|r| r.set(false));
         drop(work);
@@ -177,11 +183,12 @@ async fn on_battery() -> bool {
 }
 
 /// "Background sync failed": no memo text, account or server name, so it's fine on the lock screen.
-fn notify_failure() {
+fn notify_failure(refused: bool) {
     APP.with(|a| {
         if let Some(app) = a.borrow().as_ref() {
             let mut n = ntfyctrl::Note::new(t("Background sync failed"));
-            n.set_body(Some(t("Open MemoCtrl to see why and sync again.")));
+            let why = crate::api::ApiError::TokenInvalid.message();
+            n.set_body(Some(if refused { why.as_str() } else { t("Open MemoCtrl to see why and sync again.") }));
             n.set_icon(&gio::ThemedIcon::new("com.vknxworks.MemoCtrl"));
             n.set_priority(gio::NotificationPriority::Low);
             n.set_default_action("app.show");

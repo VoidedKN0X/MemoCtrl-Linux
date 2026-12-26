@@ -533,7 +533,8 @@ impl Repo {
     async fn sync_internal(&self) -> Result<(), ApiError> {
         let user = match self.remote.current_user().await {
             Ok(u) => u,
-            Err(e) if e.is_unauthorized() => return Err(ApiError::TokenInvalid),
+            // (Not the page of a proxy or a VPN in between: that says nothing about the token.)
+            Err(ApiError::Api { status: 401 | 403, generic: false, .. }) => return Err(ApiError::TokenInvalid),
             Err(e) => return Err(e),
         };
         *self.user.lock().unwrap() = user.clone();
@@ -740,7 +741,7 @@ impl Repo {
                 Err(e) => return self.try_remote::<()>(Err(e)),
             }
         }
-        let (ids, failed) = self.ensure_uploaded_resources(&local).await;
+        let (ids, failed) = self.ensure_uploaded_resources(&local, force_create).await;
         if failed > 0 {
             let mut g = self.pending_error.lock().unwrap();
             if g.is_none() {
@@ -913,11 +914,14 @@ impl Repo {
         }
     }
 
-    async fn ensure_uploaded_resources(&self, memo: &MemoEntity) -> (Vec<String>, usize) {
+    /// [anew]: the memo isn't on the server any more and is made again, so its files don't name the old one there
+    /// (Memos refuses them then, and the memo would stay here with an error).
+    async fn ensure_uploaded_resources(&self, memo: &MemoEntity, anew: bool) -> (Vec<String>, usize) {
+        let there = memo.remote_id.as_deref().filter(|_| !anew);
         let mut ids = vec![];
         let mut failed = 0;
         for r in db::memo_resources(&memo.identifier, &self.account_key) {
-            match self.ensure_uploaded(&r, memo.remote_id.as_deref()).await.and_then(|x| x.remote_id) {
+            match self.ensure_uploaded(&r, there).await.and_then(|x| x.remote_id) {
                 Some(rid) => ids.push(rid),
                 None => {
                     if r.remote_id.is_none() {
@@ -950,7 +954,11 @@ impl Repo {
             }
         }
         let own_id = db::record_sent(&r.identifier, "");
-        let up = self.remote.create_resource(&own_id, &r.filename, r.mime_type.as_deref(), &file, memo_remote_id).await;
+        let mut up = self.remote.create_resource(&own_id, &r.filename, r.mime_type.as_deref(), &file, memo_remote_id).await;
+        // The memo was deleted there meanwhile: the file goes up by itself, and the next sync makes the memo again.
+        if memo_remote_id.is_some() && matches!(up, Err(ApiError::Api { status: 404, generic: false, .. })) {
+            up = self.remote.create_resource(&own_id, &r.filename, r.mime_type.as_deref(), &file, None).await;
+        }
         let done: RemoteResource = match up {
             Ok(d) => d,
             Err(e) => {

@@ -248,7 +248,7 @@ pub fn flush() {
             None => return,
         }
     };
-    if sealed::write(&path(), &bytes).is_err() {
+    if !crate::saved::tell(sealed::write(&path(), &bytes)) {
         DIRTY.store(true, Ordering::SeqCst);
     }
 }

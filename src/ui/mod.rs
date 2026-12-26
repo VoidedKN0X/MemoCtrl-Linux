@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 pub mod attachments;
+pub mod fit;
 pub mod calendar;
 pub mod detail;
 pub mod editor;

@@ -523,5 +523,8 @@
 "The app lock's file was damaged, so the app lock is off now. Set a PIN again to turn it on.": "Le fichier du verrouillage de l'appli était endommagé, le verrouillage est donc désactivé. Définissez à nouveau un code PIN pour l'activer.",
 "Couldn't be saved": "Impossible d'enregistrer",
 "Nothing was deleted or signed out. Is this phone's storage full?": "Rien n'a été supprimé ni déconnecté. Le stockage de ce téléphone est-il plein ?",
-"Changed on another device too. That text is now a second memo.": "Modifié aussi sur un autre appareil. Ce texte est maintenant un second mémo."
+"Changed on another device too. That text is now a second memo.": "Modifié aussi sur un autre appareil. Ce texte est maintenant un second mémo.",
+"Touch the fingerprint sensor": "Touchez le capteur d'empreintes",
+"A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Une empreinte a été ajoutée ou supprimée. Déverrouillez avec votre code PIN, puis réactivez le déverrouillage par empreinte.",
+"This couldn't be saved. Is this phone's storage full?": "Impossible d'enregistrer. Le stockage de ce téléphone est-il plein ?"
 }

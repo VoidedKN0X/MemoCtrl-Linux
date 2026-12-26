@@ -125,9 +125,7 @@ pub fn save(p: &Prefs) {
         return;
     }
     let p = Prefs { app_lock: Some(lock::enabled()), ..p.clone() };
-    if let Ok(j) = serde_json::to_vec_pretty(&p) {
-        let _ = intact::write(&path(), &j);
-    }
+    crate::saved::json(&p, |b| intact::write(&path(), b));
     crate::bg::settings_changed();
 }
 
@@ -179,9 +177,7 @@ fn drafts() -> HashMap<String, Draft> {
 }
 
 fn save_drafts(d: &HashMap<String, Draft>) {
-    if let Ok(j) = serde_json::to_vec(d) {
-        let _ = intact::write(&drafts_path(), &j);
-    }
+    crate::saved::json(d, |b| intact::write(&drafts_path(), b));
 }
 
 pub fn edit_key(account: &str, memo: &str) -> String {

@@ -17,6 +17,7 @@ macro_rules! hook {
 mod plain;
 mod api;
 mod nethost;
+mod refused;
 mod ntfyctrl;
 mod bg;
 mod data;
@@ -24,6 +25,7 @@ mod events;
 mod haptic;
 mod i18n;
 mod rt;
+mod saved;
 mod theme;
 mod ui;
 mod util;
@@ -88,6 +90,7 @@ fn main() -> glib::ExitCode {
     data::guard::harden_process();
     data::lock::init();
     let _ = rt::rt();
+    refused::keep_in(glib::user_data_dir().join("memoctrl").join("refused"));
     // "Forgot PIN?": what it started is finished before anything shows.
     data::reset::finish();
     // The app lock's state in the keyring and in the app's files are brought in line, off the start
@@ -214,9 +217,12 @@ fn activate(app: &adw::Application, show: bool, pending: Option<ui::window::Pend
         // Background only: no window until MemoCtrl is opened.
         return;
     }
+    // Somebody is here: a token that was refused goes out once more.
+    api::start_anew();
     let win = ui::window::Window::new(app);
     win.present();
     win.start();
+    win.on_show(api::start_anew);
     if let Some(p) = pending {
         win.open(p);
     }

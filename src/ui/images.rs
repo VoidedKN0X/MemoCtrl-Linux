@@ -27,7 +27,8 @@ pub async fn download_to(url: &str, token: Option<&str>, target: &Path) -> Resul
     if let Some(tk) = token {
         req = req.bearer_auth(tk);
     }
-    let resp = req.send().await.map_err(|e| crate::api::from_reqwest(e).message())?;
+    let req = req.build().map_err(|e| crate::api::from_reqwest(e).message())?;
+    let resp = crate::api::sent(&crate::api::http_files(), req).await.map_err(|e| e.message())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }

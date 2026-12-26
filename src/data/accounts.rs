@@ -44,6 +44,8 @@ pub struct Account {
     pub accepted_versions: Vec<String>,
     /// Set when the app made the token itself (password sign-in), so signing out can revoke it.
     pub token_id: Option<String>,
+    /// A random number of the last sign-in: with it a refused token is known again (refused.rs).
+    pub sign_in: String,
 }
 
 impl Default for Account {
@@ -61,6 +63,7 @@ impl Default for Account {
             server_version: None,
             accepted_versions: vec![],
             token_id: None,
+            sign_in: String::new(),
         }
     }
 }
@@ -144,7 +147,7 @@ fn with<T>(f: impl FnOnce(&mut Stored) -> T) -> T {
 
 fn persist(list: Vec<Account>, active: Option<String>) {
     with(|s| *s = Stored { accounts: list, active });
-    let _ = with(|s| write(s));
+    crate::saved::tell(with(|s| write(s)).then_some(()).ok_or(()));
     crate::events::send(crate::events::Event::Session);
 }
 
@@ -426,6 +429,7 @@ async fn activate(acc: &Account, known_token: Option<String>) {
     if !acc.is_local() {
         // Reconnects always use the saved address and scheme.
         api::allow_cleartext(&acc.host);
+        api::saved_token(&acc.host, &token, &acc.key(), &acc.sign_in);
     }
     let remote = client_for(acc.api, &acc.host, Some(token.clone()), &acc.remote_identifier, acc.server_version.clone());
     let repo = Repo::new(remote, acc.key(), acc.to_user());
@@ -626,6 +630,8 @@ fn device_name() -> String {
 /// Checks the server and the login, then saves and switches to the account.
 pub async fn sign_in(address: &str, creds: Credentials, label: &str, allow_newer: bool) -> Result<Account, SignInError> {
     let (host, explicit) = normalize(address)?;
+    // Somebody signs in: asked anew, also with a token that was refused before.
+    api::ask_again();
     // A new server over plain HTTP only on your own network or VPN.
     if crate::nethost::public_plain_http(&host) {
         return Err(ApiError::api(t(crate::nethost::REFUSED).to_string()).into());
@@ -696,6 +702,7 @@ pub async fn sign_in(address: &str, creds: Credentials, label: &str, allow_newer
                     server_version: Some(version.clone()),
                     accepted_versions: if allow_newer { vec![version.clone()] } else { vec![] },
                     token_id: token_id.clone(),
+                    sign_in: crate::util::uuid(),
                 })
             }
             ServerApi::V0 => {
@@ -713,6 +720,7 @@ pub async fn sign_in(address: &str, creds: Credentials, label: &str, allow_newer
                     server_version: Some(version.clone()),
                     accepted_versions: vec![],
                     token_id: token_id.clone(),
+                    sign_in: crate::util::uuid(),
                 })
             }
             ServerApi::Local => Err(ApiError::api(t("This doesn't look like a Memos server."))),
