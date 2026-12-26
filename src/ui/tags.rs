@@ -175,6 +175,9 @@ fn ring_hero(value: &str, label_text: &str, animate: bool) -> (gtk::Widget, gtk:
     let n = value.chars().count();
     if n > 4 {
         big.add_css_class(if n > 6 { "smaller" } else { "small" });
+    } else if crate::ui::widgets::large_text() {
+        // Room for the name under it, inside the ring.
+        big.add_css_class("small");
     }
     inner.append(&big);
     inner.append(&gtk::Label::builder().label(label_text).css_classes(["ring-label"]).justify(gtk::Justification::Center).wrap(true).lines(2).build());

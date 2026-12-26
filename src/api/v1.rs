@@ -192,7 +192,7 @@ pub struct MemosV1 {
 /// this stands for the token, which stays in the keyring.
 const OWN_TOKEN: &str = "{token}";
 
-fn id_of(name: &str) -> &str {
+pub(super) fn id_of(name: &str) -> &str {
     let n = name.split('|').next().unwrap_or(name);
     n.rsplit('/').next().unwrap_or(n)
 }

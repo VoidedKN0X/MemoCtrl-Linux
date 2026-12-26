@@ -68,6 +68,8 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     let tok_tab = gtk::ToggleButton::builder().label(t("Access token")).group(&pw_tab).build();
     mode.append(&pw_tab);
     mode.append(&tok_tab);
+    crate::ui::fit::button(pw_tab.upcast_ref());
+    crate::ui::fit::button(tok_tab.upcast_ref());
     col.append(&mode);
 
     let creds = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
@@ -126,6 +128,7 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     // No server (yet): memos stay on the phone. Only offered when there isn't a local-only account already.
     let local_b = gtk::Button::builder().css_classes(["pill"]).visible(!accounts::accounts().iter().any(|a| a.is_local())).build();
     local_b.set_child(Some(&adw::ButtonContent::builder().icon_name("phone-symbolic").label(t("Use without a server")).build()));
+    crate::ui::fit::button(&local_b);
     let local_note = label(t("Your memos, pictures and files are kept only on this phone. You can move them to a Memos server later."), &["caption", "dim-label"]);
     local_note.set_visible(local_b.is_visible());
     col.append(&local_b);

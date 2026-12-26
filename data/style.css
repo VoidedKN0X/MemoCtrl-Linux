@@ -51,9 +51,13 @@ progressbar > trough > progress { background: var(--accent-bg-color); }
 .ctrl-tabbar.solid { background: var(--ctrl-highest); }
 /* What a floating bar blurs gets the page colour, as Haze's backgroundColor does (blurbar.rs). */
 .ctrl-blur-source { background-color: var(--window-bg-color); }
-.ctrl-tab { min-width: 48px; min-height: 48px; padding: 0 14px; margin: 6px 0; border-radius: 16px; background: transparent; color: var(--ctrl-muted); box-shadow: none; transition: background 200ms, color 200ms; }
+.ctrl-tab { min-width: 48px; min-height: 48px; padding: 0 6px; margin: 6px 0; border-radius: 16px; background: transparent; color: var(--ctrl-muted); box-shadow: none; transition: background 200ms, color 200ms; }
 .ctrl-tab.selected { background: var(--ctrl-tab-fill); color: var(--ctrl-tab-ink); padding: 0 18px; }
 .ctrl-tab-label { font-weight: 600; font-size: 10.5pt; }
+/* Large text: the room goes to the name of the tab. */
+.ctrl-tabbar.large { margin: 0 8px 12px 8px; }
+.ctrl-tabbar.large .ctrl-tab { min-width: 40px; padding: 0; }
+.ctrl-tabbar.large .ctrl-tab.selected { padding: 0 12px; }
 
 /* The top of a tab (CtrlTopBar + CtrlHeading): the wordmark, actions and the profile picture, then the
    tab's name (headlineSmall, semibold). */

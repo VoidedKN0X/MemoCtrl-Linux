@@ -236,7 +236,8 @@ fn build(win: &Window, col: &gtk::Box) {
     col.append(&g);
     let w = win.clone();
     let support = gtk::Button::builder().css_classes(["pill"]).margin_top(16).build();
-    support.set_child(Some(&adw::ButtonContent::builder().icon_name("memoctrl-heart-symbolic").label(t("Support MemoCtrl")).can_shrink(true).build()));
+    support.set_child(Some(&adw::ButtonContent::builder().icon_name("memoctrl-heart-symbolic").label(t("Support MemoCtrl")).build()));
+    crate::ui::fit::button(&support);
     support.connect_clicked(move |_| open_uri(w.widget(), SPONSOR_URL));
     col.append(&support);
     let l = label(t("MemoCtrl is free and open source. Sponsor development on GitHub"), &["caption", "dim-label"]);

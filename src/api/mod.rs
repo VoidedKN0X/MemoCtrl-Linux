@@ -64,6 +64,11 @@ impl ApiError {
             _ => 0,
         }
     }
+    /// The server's own answer to a memo naming a file it doesn't have: "not found" from Memos 0.27 on, an
+    /// internal error on 0.25 and 0.26. Others look the same, so the files are asked for one by one.
+    pub fn may_name_a_gone_file(&self) -> bool {
+        matches!(self, ApiError::Api { status: 400 | 404 | 500, generic: false, .. })
+    }
     pub fn is_unauthorized(&self) -> bool {
         matches!(self.status(), 401 | 403)
     }
@@ -561,6 +566,14 @@ impl Remote {
         match self {
             Remote::V1(r) => found(r.made_file(id).await),
             _ => Ok(None),
+        }
+    }
+    /// Whether a file that was on the server isn't there any more, as the server itself says. (Memos before
+    /// 0.22 isn't asked, there it goes on as before.)
+    pub async fn file_is_gone(&self, remote_id: &str) -> Result<bool> {
+        match self {
+            Remote::V1(r) => found(r.made_file(v1::id_of(remote_id)).await).map(|f| f.is_none()),
+            _ => Ok(false),
         }
     }
     /// [id] becomes the memo's id on the server, which refuses a second one with it (409). Servers up to

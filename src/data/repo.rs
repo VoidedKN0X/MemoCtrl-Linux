@@ -106,6 +106,8 @@ pub struct Repo {
     closed: AtomicBool,
     /// A second memo was made of another device's text, and that isn't told yet.
     second: AtomicBool,
+    /// Memos (as last changed) whose files the server was asked for after it refused them.
+    asked_files: Mutex<HashSet<(String, i64)>>,
     me: Mutex<std::sync::Weak<Repo>>,
 }
 
@@ -127,6 +129,7 @@ impl Repo {
             deferred: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
             second: AtomicBool::new(false),
+            asked_files: Mutex::default(),
             me: Mutex::new(std::sync::Weak::new()),
         });
         *r.me.lock().unwrap() = Arc::downgrade(&r);
@@ -757,7 +760,16 @@ impl Repo {
                     .remote
                     .update_memo(rid, MemoChange { content: Some(local.content.clone()), resources: Some(ids.clone()), visibility: Some(local.visibility), pinned: Some(local.pinned), archived: Some(local.archived), location: location_change(&local) })
                     .await;
-                let Ok(mut updated) = r.map_err(|e| self.try_remote::<()>(Err(e))) else { return false };
+                let mut updated = match r {
+                    Ok(u) => u,
+                    Err(e) => {
+                        if e.may_name_a_gone_file() && self.send_gone_files_again(&local).await {
+                            return Box::pin(self.push_local_memo(id, false, false)).await;
+                        }
+                        self.try_remote::<()>(Err(e));
+                        return false;
+                    }
+                };
                 updated.archived = local.archived;
                 db::answered(id, &updated.content, &sent);
                 self.reconcile(&local, &updated, false);
@@ -920,7 +932,21 @@ impl Repo {
         let there = memo.remote_id.as_deref().filter(|_| !anew);
         let mut ids = vec![];
         let mut failed = 0;
-        for r in db::memo_resources(&memo.identifier, &self.account_key) {
+        for mut r in db::memo_resources(&memo.identifier, &self.account_key) {
+            // Memos deletes a memo's files with it: one that went too goes up again from the copy kept here.
+            // Without a copy there's nothing left to send, and Memos would refuse the memo for naming it.
+            if let Some(rid) = r.remote_id.clone().filter(|_| anew) {
+                match self.remote.file_is_gone(&rid).await {
+                    Ok(false) => {}
+                    Ok(true) if existing_local_file(&r).is_some() => r.remote_id = None,
+                    Ok(true) => continue,
+                    Err(e) => {
+                        self.try_remote::<()>(Err(e));
+                        failed += 1;
+                        continue;
+                    }
+                }
+            }
             match self.ensure_uploaded(&r, there).await.and_then(|x| x.remote_id) {
                 Some(rid) => ids.push(rid),
                 None => {
@@ -931,6 +957,38 @@ impl Repo {
             }
         }
         (ids, failed)
+    }
+
+    /// The server refused a change of [memo], which it still has: it does that when a file named in it is gone there
+    /// (taken off the memo on another device, say). Such a file goes up again from the copy kept here; without a
+    /// copy it is left out. True when that changed something. Asked once for each state of the memo.
+    async fn send_gone_files_again(&self, memo: &MemoEntity) -> bool {
+        let state = (memo.identifier.clone(), memo.last_modified);
+        if self.asked_files.lock().unwrap().contains(&state) {
+            return false;
+        }
+        let mut any = false;
+        for r in db::memo_resources(&memo.identifier, &self.account_key) {
+            let Some(rid) = &r.remote_id else { continue };
+            match self.remote.file_is_gone(rid).await {
+                Ok(false) => {}
+                Ok(true) => {
+                    // (Read again: a copy may have been kept since.)
+                    let Some(mut now) = db::get_resource(&r.identifier, &self.account_key) else { continue };
+                    if existing_local_file(&now).is_some() {
+                        now.remote_id = None;
+                        db::insert_resource(&now);
+                    } else {
+                        db::delete_resource(&now.identifier);
+                    }
+                    any = true;
+                }
+                // No answer: the next sync asks again.
+                Err(_) => return false,
+            }
+        }
+        self.asked_files.lock().unwrap().insert(state);
+        any
     }
 
     async fn ensure_uploaded(&self, r: &ResourceEntity, memo_remote_id: Option<&str>) -> Option<ResourceEntity> {

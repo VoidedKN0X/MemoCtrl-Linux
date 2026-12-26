@@ -86,6 +86,8 @@ pub fn page(win: &Window) -> adw::NavigationPage {
                 for i in 0..7 {
                     let wd = (first - 1 + i) % 7 + 1;
                     let d = gtk::glib::DateTime::from_local(2024, 1, wd as i32, 12, 0, 0.0).ok().map(|d| crate::i18n::format_date(&d, "%a")).map(|s| s.to_uppercase()).unwrap_or_default();
+                    // (Seven of "LUN." side by side were wider than the screen.)
+                    let d = if crate::ui::widgets::large_text() { d.trim_end_matches('.') } else { &d };
                     grid.attach(&gtk::Label::builder().label(d).css_classes(["ctrl-label"]).margin_top(6).margin_bottom(6).build(), i as i32, 0, 1, 1);
                 }
                 let first_day = day_of(y, m, 1);

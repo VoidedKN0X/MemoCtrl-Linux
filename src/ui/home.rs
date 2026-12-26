@@ -68,6 +68,9 @@ pub fn tab_header(win: &Window, title: &str, extra: Option<gtk::Widget>) -> (adw
 fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static str)]) -> gtk::Box {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     bar.add_css_class("ctrl-tabbar");
+    if crate::ui::widgets::large_text() {
+        bar.add_css_class("large");
+    }
     bar.set_halign(gtk::Align::Center);
     bar.set_valign(gtk::Align::End);
     let mut parts: Vec<(&'static str, gtk::Button, gtk::Label)> = vec![];

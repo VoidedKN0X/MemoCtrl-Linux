@@ -499,3 +499,8 @@ pub fn on_long_press(w: &impl IsA<gtk::Widget>, f: impl Fn() + 'static) {
     });
     w.add_controller(rc);
 }
+
+/// Very large text (over 1.35 times).
+pub fn large_text() -> bool {
+    gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()) > 98304 * 27 / 20
+}

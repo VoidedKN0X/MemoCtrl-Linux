@@ -24,6 +24,9 @@ struct Srv {
     lose_patch: usize,
     patches: usize,
     fail_look: bool,
+    /// Refuses every change of a memo; how often a file was asked for.
+    refuse_patch: bool,
+    file_looks: usize,
     /// Up to Memos 0.25: the ids the app sends are ignored.
     old: bool,
     creates: usize,
@@ -98,6 +101,7 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
         sent.filter(|_| !g.old).unwrap_or(format!("srv{}", g.next))
     };
     let rest = path.strip_prefix("/api/v1/").unwrap_or(path);
+    g.file_looks += usize::from(method == "GET" && rest.starts_with("attachments/"));
     let out = match (method.as_str(), rest) {
         ("GET", "instance/profile") => json!({"version": "0.26.0"}),
         ("GET", "auth/me") => json!({"user": {"name": "users/1", "username": "alice", "role": "USER"}}),
@@ -158,6 +162,16 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
                 missing
             }
         },
+        // A file it doesn't have: "not found" from Memos 0.27 on, an internal error on 0.25 and 0.26.
+        ("PATCH", _) if g.refuse_patch => {
+            code = 400;
+            json!({"code": 3, "message": "content too long"})
+        }
+        ("PATCH", _) if js["attachments"].as_array().is_some_and(|a| a.iter().any(|a| !g.files.iter().any(|f| f["name"] == a["name"]))) => {
+            g.refused += 1;
+            code = if g.old { 500 } else { 404 };
+            json!({"code": if g.old { 13 } else { 5 }, "message": "failed to set memo attachments: attachment not found"})
+        }
         ("PATCH", p) => {
             g.next += 1;
             let at = time(now_ms() / 1000 + g.next);
@@ -603,6 +617,107 @@ fn a_file_not_yet_uploaded_keeps_its_memo() {
     assert!(existing_local_file(&db::get_resource(&a.identifier, &r.account_key).unwrap()).is_some());
     let g = s.lock().unwrap();
     assert_eq!((g.memos.len(), g.files.len(), g.memos[0]["attachments"].as_array().unwrap().len()), (1, 1, 1));
+}
+
+/// The memo was deleted elsewhere, and Memos deletes its files with it: changed here, both are there again.
+#[test]
+fn a_photo_that_went_with_its_memo_goes_up_again() {
+    // 0: the file went too; 1: it is still there; 2: the server didn't say; 3: it went, and no copy is here.
+    for case in 0..4 {
+        let (s, r) = start();
+        let id = note(&r, "Holiday");
+        file(&r, &id);
+        assert!(sync(&r));
+        let old = db::memo_resources(&id, &r.account_key)[0].clone();
+        edit(&r, &id, |m| m.content = "Holiday, day two".into());
+        {
+            let mut g = s.lock().unwrap();
+            g.memos.clear();
+            if case != 1 {
+                g.files.clear();
+            }
+        }
+        if case == 2 {
+            // Nothing is sent and nothing lost here; the next sync finishes it.
+            s.lock().unwrap().fail_look = true;
+            assert!(!sync(&r));
+            assert!(s.lock().unwrap().memos.is_empty());
+            assert!(existing_local_file(&db::memo_resources(&id, &r.account_key)[0]).is_some());
+            s.lock().unwrap().fail_look = false;
+        }
+        if case == 3 {
+            delete_local_file(&old);
+        }
+        assert!(sync(&r) && sync(&r), "{case}");
+        assert_eq!(here(&r), ["Holiday, day two"], "{case}");
+        let files = db::memo_resources(&id, &r.account_key);
+        let g = s.lock().unwrap();
+        let there = g.memos[0]["attachments"].as_array().unwrap().len();
+        let n = usize::from(case != 3);
+        assert_eq!((g.memos.len(), g.files.len(), there, files.len()), (1, n, n, n), "{case}");
+        assert!(files.iter().all(|f| existing_local_file(f).is_some()), "{case}");
+        assert_eq!(files.first().is_some_and(|f| f.remote_id == old.remote_id), case == 1, "{case}");
+    }
+}
+
+/// The memo is still there and only one of its two files is gone: the server refuses the change that names it.
+#[test]
+fn a_photo_gone_from_a_memo_that_is_still_there() {
+    // With a copy here (Memos 0.27 on, then 0.25), without one, and a server that doesn't say which it is.
+    for (old, copy, silent) in [(false, true, false), (true, true, false), (false, false, false), (false, true, true)] {
+        let (s, r) = start();
+        s.lock().unwrap().old = old;
+        let id = note(&r, "Holiday");
+        file(&r, &id);
+        file(&r, &id);
+        assert!(sync(&r));
+        let gone = db::memo_resources(&id, &r.account_key)[0].clone();
+        {
+            let mut g = s.lock().unwrap();
+            let name = json!(gone.remote_id.clone().unwrap());
+            g.files.retain(|f| f["name"] != name);
+            g.memos[0]["attachments"].as_array_mut().unwrap().retain(|f| f["name"] != name);
+        }
+        if !copy {
+            delete_local_file(&gone);
+        }
+        edit(&r, &id, |m| m.content = "Holiday, day two".into());
+        if silent {
+            // Nothing is lost here meanwhile, and it goes on by itself once the server answers.
+            s.lock().unwrap().fail_look = true;
+            assert!(!sync(&r));
+            assert_eq!(db::memo_resources(&id, &r.account_key).len(), 2);
+            assert_eq!(texts(&s), ["Holiday"]);
+            s.lock().unwrap().fail_look = false;
+        }
+        assert!(sync(&r) && sync(&r), "{old} {copy}");
+        assert_eq!((texts(&s), here(&r)), (vec!["Holiday, day two".to_string()], vec!["Holiday, day two".to_string()]));
+        let files = db::memo_resources(&id, &r.account_key);
+        let g = s.lock().unwrap();
+        let n = if copy { 2 } else { 1 };
+        assert_eq!((g.files.len(), g.memos[0]["attachments"].as_array().unwrap().len(), files.len()), (n, n, n), "{old} {copy}");
+        assert_eq!(files.iter().filter(|f| existing_local_file(f).is_some()).count(), n);
+        assert_eq!(g.refused, if silent { 2 } else { 1 }, "asked once");
+    }
+}
+
+/// Refused for another reason: the files are asked for once, not at every sync.
+#[test]
+fn a_refusal_about_something_else_asks_once() {
+    let (s, r) = start();
+    let id = note(&r, "Holiday");
+    file(&r, &id);
+    assert!(sync(&r));
+    edit(&r, &id, |m| m.content = "Holiday, day two".into());
+    s.lock().unwrap().refuse_patch = true;
+    assert!(!sync(&r));
+    let looks = s.lock().unwrap().file_looks;
+    assert!(!sync(&r) && !sync(&r));
+    assert_eq!((looks, s.lock().unwrap().file_looks), (1, 1));
+    assert_eq!(db::memo_resources(&id, &r.account_key).len(), 1);
+    s.lock().unwrap().refuse_patch = false;
+    assert!(sync(&r));
+    assert_eq!(texts(&s), ["Holiday, day two"]);
 }
 
 /// Changed here (with a photo that isn't sent yet) and on the server: two memos, and what is here stays in the memo with its files.
