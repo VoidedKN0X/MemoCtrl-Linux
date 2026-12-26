@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::api::{ApiError, Location, MemoChange, Remote, RemoteMemo, RemoteResource, User, Visibility};
 use crate::data::db::{self, MemoEntity, ResourceEntity};
-use crate::data::{files, markdown};
+use crate::data::{files, markdown, prefs};
 use crate::events::{send, Event};
 use crate::i18n::t;
 use crate::util::{now_ms, uuid};
@@ -351,14 +351,15 @@ impl Repo {
             mime_type: mime.map(str::to_string),
             memo_id: memo_id.filter(|m| db::get_memo(m, &self.account_key).is_some()).map(str::to_string),
         };
+        // (The memo first: a sync that is putting the server's version in its place notices that, see [apply_remote].)
+        if let Some(memo) = r.memo_id.as_ref().and_then(|mid| db::get_memo(mid, &self.account_key)) {
+            let mut m = memo.clone();
+            m.needs_sync = self.pending();
+            m.last_modified = next_last_modified(&memo);
+            db::insert_memo(&m);
+        }
         db::insert_resource(&r);
         if let Some(mid) = &r.memo_id {
-            if let Some(memo) = db::get_memo(mid, &self.account_key) {
-                let mut m = memo.clone();
-                m.needs_sync = self.pending();
-                m.last_modified = next_last_modified(&memo);
-                db::insert_memo(&m);
-            }
             self.enqueue_push_memo(mid);
         } else {
             self.enqueue_push_resource(&r.identifier);
@@ -490,6 +491,7 @@ impl Repo {
         }
         db::release();
 
+        let mut asked_in_vain = false;
         for snapshot in db::all_for_sync(&self.account_key) {
             if let Some(rid) = &snapshot.remote_id {
                 if remote_ids.contains(rid) || !local_by_remote.contains_key(rid) {
@@ -503,8 +505,26 @@ impl Repo {
                 if remote_ids.contains(rid) || !local_by_remote.contains_key(rid) {
                     continue;
                 }
-                // It was on the server before and isn't anymore.
+                // It was on the server before. That it isn't anymore, the server says itself: a list that came
+                // back empty or cut off looks the same.
+                if asked_in_vain {
+                    continue;
+                }
+                match self.remote.still_there(rid).await {
+                    Ok(false) => {}
+                    Ok(true) => continue,
+                    r => {
+                        asked_in_vain = true;
+                        self.try_remote(r);
+                        let e = self.consume_error();
+                        first_error = first_error.or(e);
+                        continue;
+                    }
+                }
+                // (Written on while the server was asked.)
+                let Some(local) = db::get_memo(&snapshot.identifier, &self.account_key) else { continue };
                 if local.is_deleted || !local.needs_sync {
+                    self.keep_draft(&local);
                     self.permanently_delete(&local.identifier);
                 } else if !self.push_local_memo(&local.identifier, true).await && first_error.is_none() {
                     first_error = Some(self.consume_error().unwrap_or_else(|| t("Some memos couldn't be synced").into()));
@@ -692,15 +712,24 @@ impl Repo {
         copy.is_deleted = false;
         copy.last_synced_at = None;
         copy.last_modified = now_ms();
-        db::insert_memo(&copy);
         // The copy gets its own copies of the files: an attachment on the server belongs to one memo
         // only, so they're uploaded again. A file that's only on the server stays with the server's memo.
+        let mut own = vec![];
         for r in db::memo_resources(&local.identifier, &self.account_key) {
             let Some(file) = existing_local_file(&r) else { continue };
             let id = uuid();
-            let Ok(uri) = files::save_file(&self.account_key, &file, &format!("{id}_{}", r.filename)) else { continue };
-            db::insert_resource(&ResourceEntity { identifier: id, remote_id: None, uri: uri.clone(), local_uri: Some(uri), memo_id: Some(copy.identifier.clone()), ..r });
+            match files::save_file(&self.account_key, &file, &format!("{id}_{}", r.filename)) {
+                Ok(uri) => own.push(ResourceEntity { identifier: id, remote_id: None, uri: uri.clone(), local_uri: Some(uri), memo_id: Some(copy.identifier.clone()), ..r }),
+                // (The storage is full. This one is nowhere else: nothing changes until it can be copied.)
+                Err(e) if r.remote_id.is_none() => {
+                    own.iter().for_each(delete_local_file);
+                    return self.try_remote::<()>(Err(ApiError::api(e.to_string())));
+                }
+                Err(_) => {}
+            }
         }
+        db::insert_memo(&copy);
+        own.iter().for_each(db::insert_resource);
         self.apply_remote(rm, Some(&local.identifier), false, None);
         db::no_doubt(&local.identifier);
         self.push_local_memo(&copy.identifier, true).await
@@ -805,6 +834,8 @@ impl Repo {
             location: rm.location.clone(),
             resources: vec![],
         };
+        // (Before the check: a file that is added after this isn't in it, and one added before it changed the memo.)
+        let current_res = db::memo_resources(&local_id, &self.account_key);
         match (&current, expected) {
             (Some(_), Some(exp)) => {
                 if !db::insert_memo_if_unchanged(&entity, exp) {
@@ -813,7 +844,6 @@ impl Repo {
             }
             _ => db::insert_memo(&entity),
         }
-        let current_res = db::memo_resources(&local_id, &self.account_key);
         let remote_ids: HashSet<&str> = rm.resources.iter().map(|r| r.remote_id.as_str()).collect();
         for r in &current_res {
             if keep_pending_resources && r.remote_id.is_none() {
@@ -958,6 +988,23 @@ impl Repo {
     fn set_error(&self, e: Option<String>) {
         self.status.lock().unwrap().error = e;
         send(Event::Sync);
+    }
+
+    /// What was written in a memo that was removed meanwhile becomes a memo of its own. (Its attachments went
+    /// with it; only files that are still here come along.)
+    pub fn keep_as_new(&self, text: &str, visibility: Visibility, resources: &[ResourceEntity], location: Option<Location>) -> MemoEntity {
+        let here: Vec<ResourceEntity> = resources.iter().filter(|r| r.remote_id.is_none() && existing_local_file(r).is_some()).cloned().collect();
+        self.create_memo(text, visibility, &here, false, location, None, false, false)
+    }
+
+    /// Changes to [m] that the app lock kept aside, before the memo goes.
+    fn keep_draft(&self, m: &MemoEntity) {
+        let key = prefs::edit_key(&self.account_key, &m.identifier);
+        let d = prefs::draft(&key);
+        if !m.is_deleted && !d.content.trim().is_empty() {
+            self.keep_as_new(&d.content, m.visibility, &[], d.location);
+            prefs::clear_draft(&key);
+        }
     }
 
     fn permanently_delete(&self, id: &str) {

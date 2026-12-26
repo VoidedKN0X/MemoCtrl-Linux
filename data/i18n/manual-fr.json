@@ -4,6 +4,8 @@
  "Checking…": "Vérification…",
  "Copied": "Copié",
  "Couldn't open the certificate. Is the password right?": "Impossible d'ouvrir le certificat. Le mot de passe est-il correct ?",
+ "The keyring didn't answer, so your login is still in it. MemoCtrl deletes it as soon as the keyring answers.": "Le trousseau n'a pas répondu, votre connexion s'y trouve donc encore. MemoCtrl la supprime dès que le trousseau répond.",
+ "This memo was deleted meanwhile. Your text is saved as a new memo.": "Ce mémo a été supprimé entre-temps. Votre texte est enregistré comme nouveau mémo.",
  "Couldn't save your login in the keyring.": "Impossible d'enregistrer votre connexion dans le trousseau.",
  "For servers behind a proxy that asks for one (mutual TLS). The certificate stays in the keyring": "Pour les serveurs derrière un proxy qui en demande un (TLS mutuel). Le certificat reste dans le trousseau",
  "GOOGLE-FREE · TELEMETRY-FREE · ARM64": "SANS GOOGLE · SANS TÉLÉMÉTRIE · ARM64",

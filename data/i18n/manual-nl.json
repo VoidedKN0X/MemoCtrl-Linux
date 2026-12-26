@@ -5,6 +5,8 @@
  "Checking…": "Controleren…",
  "Copied": "Gekopieerd",
  "Couldn't open the certificate. Is the password right?": "Kan het certificaat niet openen. Klopt het wachtwoord?",
+ "The keyring didn't answer, so your login is still in it. MemoCtrl deletes it as soon as the keyring answers.": "De sleutelbos antwoordde niet, dus je aanmelding staat er nog in. MemoCtrl verwijdert die zodra de sleutelbos antwoordt.",
+ "This memo was deleted meanwhile. Your text is saved as a new memo.": "Deze memo is intussen verwijderd. Je tekst is als nieuwe memo opgeslagen.",
  "Couldn't save your login in the keyring.": "Kan je aanmelding niet in de sleutelbos bewaren.",
  "For servers behind a proxy that asks for one (mutual TLS). The certificate stays in the keyring": "Voor servers achter een proxy die erom vraagt (mutual TLS). Het certificaat blijft in de sleutelbos",
  "GOOGLE-FREE · TELEMETRY-FREE · ARM64": "GOOGLE-VRIJ · ZONDER TELEMETRIE · ARM64",

@@ -181,7 +181,11 @@ fn save_drafts(d: &HashMap<String, Draft>) {
     }
 }
 
-/// [key] is an account key, or "<account>|edit:<memo>" for unsaved changes to an existing memo.
+pub fn edit_key(account: &str, memo: &str) -> String {
+    format!("{account}|edit:{memo}")
+}
+
+/// [key] is an account key, or [edit_key] for unsaved changes to an existing memo.
 pub fn draft(key: &str) -> Draft {
     drafts().remove(&crate::util::short_hash(key)).unwrap_or_default()
 }

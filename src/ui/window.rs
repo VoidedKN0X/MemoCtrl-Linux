@@ -79,12 +79,13 @@ impl Window {
         // Closed screens are freed (release.rs).
         crate::ui::release::watch(&win, &nav);
         win.connect_close_request(|w| {
+            // (What was typed in an open editor, as when the lock comes on.)
+            if let Some(me) = Window::current() {
+                me.run_before_lock();
+            }
             crate::data::db::flush();
             if crate::bg::wanted() {
                 // Background sync keeps running; the app locks.
-                if let Some(me) = Window::current() {
-                    me.run_before_lock();
-                }
                 lock::lock();
                 crate::bg::set_foreground(false);
                 w.set_visible(false);

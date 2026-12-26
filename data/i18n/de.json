@@ -79,6 +79,8 @@
 "Couldn't record": "Aufnahme nicht möglich",
 "Couldn't save the PIN. Try again.": "PIN konnte nicht gespeichert werden. Versuche es erneut.",
 "Couldn't save the settings file": "Einstellungsdatei konnte nicht gespeichert werden",
+"The keyring didn't answer, so your login is still in it. MemoCtrl deletes it as soon as the keyring answers.": "Der Schlüsselbund hat nicht geantwortet, deine Anmeldung ist also noch darin. MemoCtrl löscht sie, sobald der Schlüsselbund antwortet.",
+"This memo was deleted meanwhile. Your text is saved as a new memo.": "Dieses Memo wurde inzwischen gelöscht. Dein Text ist als neues Memo gespeichert.",
 "Couldn't save your login in the keyring.": "Deine Anmeldung konnte nicht im Schlüsselbund gespeichert werden.",
 "Couldn't set up fingerprint unlock": "Entsperrung per Fingerabdruck konnte nicht eingerichtet werden",
 "Couldn't sync a memo": "Ein Memo konnte nicht synchronisiert werden",

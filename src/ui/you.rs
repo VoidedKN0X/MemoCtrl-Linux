@@ -257,9 +257,9 @@ fn sign_out(win: &Window, key: String) {
     let w = win.clone();
     rt::spawn_local(async move {
         match rt::run(async move { accounts::sign_out(&key).await }).await {
-            Ok(None) => {}
-            Ok(Some(kept)) => {
-                info_dialog(w.widget(), t("Signed out on this phone"), &kept);
+            Ok(say) if say.is_empty() => {}
+            Ok(say) => {
+                info_dialog(w.widget(), t("Signed out on this phone"), &say.join("\n\n"));
             }
             Err(()) => {
                 info_dialog(w.widget(), t("Couldn't be saved"), t("Nothing was deleted or signed out. Is this phone's storage full?"));

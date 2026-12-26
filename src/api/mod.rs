@@ -36,11 +36,11 @@ pub fn new_id() -> String {
     crate::util::uuid().replace('-', "")
 }
 
-/// What was looked up by id: "not found" is an answer too.
+/// What was looked up by id: "not found" is an answer too, when it is Memos' own (not a page of a proxy).
 fn found<T>(r: Result<T>) -> Result<Option<T>> {
     match r {
         Ok(v) => Ok(Some(v)),
-        Err(e) if e.status() == 404 => Ok(None),
+        Err(ApiError::Api { status: 404, generic: false, .. }) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -268,6 +268,20 @@ pub fn check_cleartext(url: &reqwest::Url) -> Result<()> {
 struct ErrorBody {
     message: Option<String>,
     error: Option<String>,
+    code: Option<serde_json::Value>,
+}
+
+impl ErrorBody {
+    /// Memos says that what was asked for isn't there: code 5, and what it is ("memo not found"). For an address
+    /// it doesn't know it says a bare "Not Found", with the same code; something before the server has no code.
+    fn says_not_found(&self) -> bool {
+        let code = match &self.code {
+            Some(serde_json::Value::Number(n)) => n.as_i64() == Some(5),
+            Some(serde_json::Value::String(s)) => s == "5" || s == "not_found",
+            _ => false,
+        };
+        code && self.message.as_deref().is_some_and(|m| !m.trim().is_empty() && !m.trim().eq_ignore_ascii_case("not found"))
+    }
 }
 
 /// Runs [req] and returns the answer's text and headers. Error answers become [ApiError::Api] with
@@ -282,9 +296,10 @@ pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String,
     let headers = resp.headers().clone();
     let text = resp.text().await.map_err(from_reqwest)?;
     if !status.is_success() {
-        let msg = serde_json::from_str::<ErrorBody>(&text).ok().and_then(|b| b.message.or(b.error)).filter(|m| !m.trim().is_empty());
-        if let Some(m) = msg {
-            return Err(ApiError::Api { message: m, status: status.as_u16(), generic: false });
+        let b = serde_json::from_str::<ErrorBody>(&text).unwrap_or_default();
+        let generic = status.as_u16() == 404 && !b.says_not_found();
+        if let Some(m) = b.message.or(b.error).filter(|m| !m.trim().is_empty()) {
+            return Err(ApiError::Api { message: m, status: status.as_u16(), generic });
         }
         let reason = status.canonical_reason().map(|r| format!(" ({r})")).unwrap_or_default();
         return Err(ApiError::Api { message: f("Server answered {code}{reason}", &[("code", &status.as_u16()), ("reason", &reason)]), status: status.as_u16(), generic: true });
@@ -294,6 +309,12 @@ pub async fn fetch_with_headers(req: reqwest::RequestBuilder) -> Result<(String,
 
 pub async fn fetch_text(req: reqwest::RequestBuilder) -> Result<String> {
     Ok(fetch_with_headers(req).await?.0)
+}
+
+/// For a change whose answer says nothing else, such as a delete. Memos answers with JSON ("{}", "true") or
+/// nothing; a web page (a sign-in page before the server) isn't a change that was done.
+pub async fn fetch_done(req: reqwest::RequestBuilder) -> Result<()> {
+    fetch_json::<serde_json::Value>(req).await.map(|_| ())
 }
 
 pub async fn fetch_json<T: DeserializeOwned>(req: reqwest::RequestBuilder) -> Result<T> {
@@ -388,6 +409,14 @@ impl Remote {
         match self {
             Remote::V1(r) => found(r.made_memo(id).await),
             _ => Ok(None),
+        }
+    }
+    /// Whether a memo that the list left out is on the server all the same: only one that isn't may go here too.
+    /// (Memos before 0.22 sends its whole list at once, or an error.)
+    pub async fn still_there(&self, remote_id: &str) -> Result<bool> {
+        match self {
+            Remote::V1(r) => found(r.is_listed(remote_id).await).map(|l| l.unwrap_or(false)),
+            _ => Ok(false),
         }
     }
     pub async fn made_file(&self, id: &str) -> Result<Option<RemoteResource>> {

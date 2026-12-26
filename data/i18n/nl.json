@@ -79,6 +79,8 @@
 "Couldn't record": "Opnemen lukte niet",
 "Couldn't save the PIN. Try again.": "De pincode kon niet worden opgeslagen. Probeer opnieuw.",
 "Couldn't save the settings file": "Het instellingenbestand kon niet worden opgeslagen",
+"The keyring didn't answer, so your login is still in it. MemoCtrl deletes it as soon as the keyring answers.": "De sleutelbos antwoordde niet, dus je aanmelding staat er nog in. MemoCtrl verwijdert die zodra de sleutelbos antwoordt.",
+"This memo was deleted meanwhile. Your text is saved as a new memo.": "Deze memo is intussen verwijderd. Je tekst is als nieuwe memo opgeslagen.",
 "Couldn't save your login in the keyring.": "Kan je aanmelding niet in de sleutelbos bewaren.",
 "Couldn't set up fingerprint unlock": "Ontgrendelen met vingerafdruk kon niet worden ingesteld",
 "Couldn't sync a memo": "Een memo kon niet worden gesynchroniseerd",

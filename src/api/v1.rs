@@ -639,7 +639,7 @@ impl MemosV1 {
     }
 
     pub async fn delete_memo(&self, remote_id: &str) -> Result<()> {
-        self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.api(&format!("memos/{}", id_of(remote_id)))))).await?;
+        self.routed(false, || fetch_done(self.req(reqwest::Method::DELETE, self.api(&format!("memos/{}", id_of(remote_id)))))).await?;
         Ok(())
     }
 
@@ -668,7 +668,7 @@ impl MemosV1 {
     }
 
     pub async fn delete_resource(&self, remote_id: &str) -> Result<()> {
-        self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.api(&format!("attachments/{}", id_of(remote_id)))))).await?;
+        self.routed(false, || fetch_done(self.req(reqwest::Method::DELETE, self.api(&format!("attachments/{}", id_of(remote_id)))))).await?;
         Ok(())
     }
 
@@ -692,7 +692,7 @@ impl MemosV1 {
         let user = s.user.ok_or_else(|| ApiError::api(t("The server didn't sign you in.")))?;
         let created = self.new_token(&session, &user.name, description).await;
         // The short sign-in session isn't needed anymore: the app uses its own token from now on.
-        let _ = self.routed(false, || fetch_text(http().post(self.api("auth/signout")).bearer_auth(&session).json(&json!({})))).await;
+        let _ = self.routed(false, || fetch_done(http().post(self.api("auth/signout")).bearer_auth(&session).json(&json!({})))).await;
         created
     }
 
@@ -734,7 +734,7 @@ impl MemosV1 {
         let path = format!("users/{}/accessTokens", id_of(&user.name));
         let created: Result<Created> = fetch_json(http().post(self.api(&path)).header("Cookie", &cookie).header("Accept", "application/json").json(&json!({"description": description}))).await;
         // The sign-in session isn't needed anymore: the app uses its own token from now on.
-        let _ = fetch_text(http().delete(self.api("auth/sessions/current")).header("Cookie", &cookie)).await;
+        let _ = fetch_done(http().delete(self.api("auth/sessions/current")).header("Cookie", &cookie)).await;
         let token = created?.access_token;
         if token.trim().is_empty() {
             return Err(ApiError::api(t("The server didn't make an access token.")));
@@ -744,7 +744,7 @@ impl MemosV1 {
 
     pub async fn revoke_token(&self, token_id: &str) -> Result<()> {
         let token_id = &token_id.replace(OWN_TOKEN, self.token.as_deref().unwrap_or_default());
-        self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.url(&format!("{}/{}", self.root(), token_id))))).await?;
+        self.routed(false, || fetch_done(self.req(reqwest::Method::DELETE, self.url(&format!("{}/{}", self.root(), token_id))))).await?;
         // Memos 0.26 to 0.29 note after every request when its token was last used, and that brings back a
         // token that has just revoked itself, though the server said it was gone. So look.
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
@@ -811,6 +811,13 @@ impl MemosV1 {
     pub async fn made_memo(&self, id: &str) -> Result<RemoteMemo> {
         let m: V1Memo = self.routed(false, || fetch_json(self.get(self.api(&format!("memos/{id}"))))).await?;
         if id_of(&m.name) != id { Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?"))) } else { Ok(self.convert(m)) }
+    }
+
+    /// The server has this memo, and as one of the kind the list shows.
+    pub async fn is_listed(&self, remote_id: &str) -> Result<bool> {
+        let id = id_of(remote_id);
+        let m: V1Memo = self.routed(false, || fetch_json(self.get(self.api(&format!("memos/{id}"))))).await?;
+        if id_of(&m.name) != id { Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?"))) } else { Ok(!is_comment(&m)) }
     }
 
     pub async fn made_file(&self, id: &str) -> Result<RemoteResource> {
@@ -912,13 +919,13 @@ impl MemosV1 {
         // "memos/abc/reactions/12" ("reactions/12" on Memos 0.25): only a name of that shape is ever put in the address.
         let p: Vec<&str> = name.split('/').collect();
         if let ["reactions", n] = p[..] && n.parse::<u64>().is_ok() {
-            self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.api(&format!("reactions/{n}"))))).await?;
+            self.routed(false, || fetch_done(self.req(reqwest::Method::DELETE, self.api(&format!("reactions/{n}"))))).await?;
             return Ok(());
         }
         if p.len() != 4 || p[0] != "memos" || p[2] != "reactions" || p.iter().any(|x| x.trim().is_empty()) {
             return Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?")));
         }
-        self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.api(&format!("memos/{}/reactions/{}", p[1], p[3]))))).await?;
+        self.routed(false, || fetch_done(self.req(reqwest::Method::DELETE, self.api(&format!("memos/{}/reactions/{}", p[1], p[3]))))).await?;
         Ok(())
     }
 
@@ -951,7 +958,7 @@ impl MemosV1 {
     pub async fn set_references(&self, id: &str, related: &[String]) -> Result<()> {
         let me = format!("memos/{}", id_of(id));
         let body = json!({"relations": related.iter().map(|r| json!({"memo": {"name": me}, "relatedMemo": {"name": format!("memos/{}", id_of(r))}, "type": "REFERENCE"})).collect::<Vec<_>>()});
-        self.routed(false, || fetch_text(self.req(reqwest::Method::PATCH, self.api(&format!("memos/{}/relations", id_of(id)))).json(&body))).await?;
+        self.routed(false, || fetch_done(self.req(reqwest::Method::PATCH, self.api(&format!("memos/{}/relations", id_of(id)))).json(&body))).await?;
         Ok(())
     }
 
@@ -1031,7 +1038,7 @@ impl MemosV1 {
 
     pub async fn delete_view(&self, name: &str) -> Result<()> {
         let (path, id) = Self::view_address(name)?;
-        self.routed(false, || fetch_text(self.req(reqwest::Method::DELETE, self.api(&format!("{path}/{id}"))))).await?;
+        self.routed(false, || fetch_done(self.req(reqwest::Method::DELETE, self.api(&format!("{path}/{id}"))))).await?;
         Ok(())
     }
 

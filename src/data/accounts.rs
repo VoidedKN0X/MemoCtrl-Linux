@@ -229,9 +229,88 @@ async fn write_token(key: &str, value: &str) -> bool {
     ask(key, Secret::Put { label: "MemoCtrl access token".into(), value: value.as_bytes().to_vec() }).await.is_ok()
 }
 
-async fn delete_token(key: &str) {
+/// False: the keyring didn't answer. The login is still in it, and goes as soon as it does ([delete_left]).
+async fn delete_token(key: &str) -> bool {
     TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).remove(key);
-    let _ = ask(key, Secret::Delete).await;
+    // (Written down first: the keyring can take long, and the app be closed meanwhile.)
+    set_left(key, true);
+    let gone = ask(key, Secret::Delete).await.is_ok();
+    if gone {
+        set_left(key, false);
+    }
+    gone
+}
+
+/// Accounts that were signed out while their login couldn't be deleted from the keyring.
+fn left_path() -> PathBuf {
+    path().with_file_name("logins-to-delete.json")
+}
+
+fn left() -> Vec<String> {
+    crate::data::intact::load(&left_path())
+}
+
+fn set_left(key: &str, on: bool) {
+    let mut l = left();
+    if l.iter().any(|k| k == key) == on {
+        return;
+    }
+    l.retain(|k| k != key);
+    if on {
+        l.push(key.into());
+    }
+    if let Ok(j) = serde_json::to_vec(&l) {
+        let _ = crate::data::intact::write(&left_path(), &j);
+    }
+}
+
+/// One try for what is left. True when nothing is.
+async fn delete_left() -> bool {
+    let signed_in = |k: &str| accounts().iter().any(|a| a.key() == k);
+    for k in left() {
+        {
+            // (Not held while the keyring is asked, which can take long: nobody waits for this.)
+            let _g = OP.lock().await;
+            // Signed in again since: that login is in use.
+            if signed_in(&k) {
+                set_left(&k, false);
+                continue;
+            }
+        }
+        if ask(&k, Secret::Delete).await.is_err() {
+            return false;
+        }
+        let _g = OP.lock().await;
+        set_left(&k, false);
+        // Signed in while the keyring was asked, and the new login may have gone with it.
+        let new = TOKENS.lock().unwrap().as_ref().and_then(|m| m.get(&k).cloned());
+        if let Some(t) = new.filter(|_| signed_in(&k))
+            && matches!(stored_token(&k).await, Ok(None))
+        {
+            let _ = store_token(&k, &t).await;
+        }
+    }
+    true
+}
+
+/// Tries until the keyring took it, ever less often.
+fn delete_later() {
+    static WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::SeqCst;
+    if cfg!(test) || WAITING.swap(true, SeqCst) {
+        return;
+    }
+    tokio::spawn(async {
+        let mut wait = 20;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+            WAITING.store(false, SeqCst);
+            if delete_left().await || WAITING.swap(true, SeqCst) {
+                return;
+            }
+            wait = (wait * 2).min(600);
+        }
+    });
 }
 
 /// The token of [key]; Ok(None) when there is none, or while the app lock keeps it sealed. Err: the
@@ -254,6 +333,7 @@ async fn store_token(key: &str, token: &str) -> Result<(), ApiError> {
     if !write_token(key, &value).await {
         return Err(ApiError::Other(t("Couldn't save your login in the keyring.").into()));
     }
+    set_left(key, false);
     TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key.to_string(), token.to_string());
     Ok(())
 }
@@ -392,6 +472,9 @@ async fn activate_saved() {
 
 /// At start: opens the saved account, unless the app lock keeps its login sealed until unlocking.
 pub async fn load() {
+    if !left().is_empty() {
+        delete_later();
+    }
     let _g = OP.lock().await;
     if lock::enabled() && !lock::is_open() {
         READY.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -722,8 +805,9 @@ pub async fn switch_to(key: &str) {
 /// Signs out of [key] and deletes everything kept on the phone for it: on the phone first, also on the disk
 /// (Err when that isn't possible: then nothing changed), or the sign-in would be back at the next start.
 /// A token the app made at password sign-in is then revoked on the server too (when it can be reached).
-/// Gives the server's or MemoCtrl's words when the token may still work there.
-pub async fn sign_out(key: &str) -> Result<Option<String>, ()> {
+/// Gives what has to be said: the login is still in the keyring, and the server's or MemoCtrl's words when the
+/// token may still work there.
+pub async fn sign_out(key: &str) -> Result<Vec<String>, ()> {
     let _g = OP.lock().await;
     let gone = accounts().into_iter().find(|a| a.key() == key);
     let token = match &gone {
@@ -742,7 +826,11 @@ pub async fn sign_out(key: &str) -> Result<Option<String>, ()> {
             activate(n, None).await;
         }
     }
-    delete_token(key).await;
+    let mut say = vec![];
+    if !delete_token(key).await && !gone.as_ref().is_some_and(|a| a.is_local()) {
+        delete_later();
+        say.push(t("The keyring didn't answer, so your login is still in it. MemoCtrl deletes it as soon as the keyring answers.").to_string());
+    }
     db::delete_account(key);
     files::delete_account_files(key);
     prefs::clear_draft(key);
@@ -756,10 +844,10 @@ pub async fn sign_out(key: &str) -> Result<Option<String>, ()> {
         if let Ok(Err(e @ ApiError::Api { .. })) = tokio::time::timeout(std::time::Duration::from_secs(5), c.revoke_token(&id)).await
             && e.status() == 0
         {
-            return Ok(Some(e.to_string()));
+            say.push(e.to_string());
         }
     }
-    Ok(None)
+    Ok(say)
 }
 
 fn replace_account(updated: Account) {
@@ -866,5 +954,22 @@ mod tests {
         with(|k| k.silent = false);
         assert_eq!(token_of("test:alice").await, Ok(Some("token-1".into())));
         assert_eq!(with(|k| k.writes), 0);
+    }
+
+    #[tokio::test]
+    async fn a_login_left_in_a_silent_keyring_goes_later() {
+        for k in ["test:bob", "test:carol"] {
+            assert!(write_token(k, "token-1").await);
+        }
+        with(|k| k.silent = true);
+        assert!(!delete_token("test:bob").await && !delete_token("test:carol").await);
+        assert!(!delete_left().await);
+        with(|k| k.silent = false);
+        assert_eq!(left(), ["test:bob", "test:carol"]);
+        // Carol signs in again: the new login isn't one to delete.
+        assert!(store_token("test:carol", "token-2").await.is_ok());
+        assert!(delete_left().await && left().is_empty());
+        assert_eq!(stored_token("test:bob").await, Ok(None));
+        assert_eq!(stored_token("test:carol").await, Ok(Some("token-2".into())));
     }
 }

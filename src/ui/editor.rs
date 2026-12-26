@@ -243,7 +243,7 @@ impl State {
     }
     fn draft_key(&self) -> String {
         match &self.memo_id {
-            Some(id) => format!("{}|edit:{id}", self.account_key),
+            Some(id) => prefs::edit_key(&self.account_key, id),
             None => self.account_key.clone(),
         }
     }
@@ -287,7 +287,37 @@ impl State {
                 self.autosave_id.replace(Some(m.identifier));
             }
             Some(id) => {
-                let _ = self.repo.update_memo(&id, MemoEdit { content: Some(text), visibility: Some(vis), location: Some(loc), ..Default::default() }, true);
+                if self.repo.update_memo(&id, MemoEdit { content: Some(text), visibility: Some(vis), location: Some(loc), ..Default::default() }, true).is_err() {
+                    self.keep_as_new();
+                }
+            }
+        }
+    }
+    /// The memo is gone (deleted on another device while it was open here): nothing written is dropped.
+    fn keep_as_new(&self) {
+        if self.text().trim().is_empty() && self.resources.borrow().is_empty() {
+            return;
+        }
+        let m = self.repo.keep_as_new(&self.text(), self.visibility.get(), &self.resources.borrow(), self.location.borrow().clone());
+        self.resources.replace(m.resources);
+        self.autosave_id.replace(Some(m.identifier));
+        self.win.toast(t("This memo was deleted meanwhile. Your text is saved as a new memo."));
+    }
+    /// The lock comes on, or the window closes: what was typed is there again afterwards.
+    fn keep_typed(&self) {
+        if self.exiting.replace(true) {
+            return;
+        }
+        if self.autosave {
+            // (The last keystrokes may still wait.)
+            if let Some(id) = self.autosave_timer.borrow_mut().take() {
+                id.remove();
+                self.autosave_now();
+            }
+        } else if self.has_changes() {
+            match &self.memo_id {
+                Some(id) if self.repo.get_memo(id).is_none() => self.keep_as_new(),
+                _ => prefs::save_draft(&self.draft_key(), &self.draft()),
             }
         }
     }
@@ -585,16 +615,13 @@ pub fn open(win: &Window, start: Start) {
         let st = st.clone();
         post.connect_clicked(move |_| submit(&st));
     }
-    // The app lock closes the editor: keep what was typed so it's there after unlocking (autosave
-    // already wrote it).
+    // The app lock closes the editor: keep what was typed so it's there after unlocking.
     {
         let st2 = Rc::downgrade(&st);
         win.set_before_lock(Some(Rc::new(move || {
-            let Some(st) = st2.upgrade() else { return };
-            if !st.autosave && !st.exiting.get() && st.has_changes() {
-                prefs::save_draft(&st.draft_key(), &st.draft());
+            if let Some(st) = st2.upgrade() {
+                st.keep_typed();
             }
-            st.exiting.set(true);
         })));
     }
     // Leaving the app mid-edit: push autosaved changes now, or keep the draft.
@@ -738,7 +765,7 @@ fn upload_all(st: &Rc<State>, paths: Vec<PathBuf>) {
     for p in paths.into_iter().take(MAX_IMAGES) {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| format!("attachment_{}", &crate::util::uuid()[..8]));
         let mime = files::mime_for(&name);
-        let memo = st.memo_id.clone().or_else(|| st.autosave_id.borrow().clone());
+        let memo = st.autosave_id.borrow().clone();
         match st.repo.create_resource(&name, mime.as_deref(), &p, memo.as_deref()) {
             Ok(r) => st.resources.borrow_mut().push(r),
             Err(e) => st.win.toast(&f("Couldn't add the file: {error}", &[("error", &e)])),
@@ -944,9 +971,11 @@ fn submit(st: &Rc<State>) {
         }
         Ok(())
     } else if let Some(base) = st.baseline.borrow().clone() {
-        st.repo
-            .update_memo(&base.identifier, MemoEdit { content: Some(st.text()), resources: Some(st.resources.borrow().clone()), visibility: Some(st.visibility.get()), location: Some(st.location.borrow().clone()), pinned: None }, false)
-            .map(|_| ())
+        let saved = st.repo.update_memo(&base.identifier, MemoEdit { content: Some(st.text()), resources: Some(st.resources.borrow().clone()), visibility: Some(st.visibility.get()), location: Some(st.location.borrow().clone()), pinned: None }, false);
+        if saved.is_err() {
+            st.keep_as_new();
+        }
+        Ok(())
     } else {
         st.repo.create_memo(&st.text(), st.visibility.get(), &st.resources.borrow(), false, st.location.borrow().clone(), None, false, false);
         if st.uses_draft {

@@ -79,6 +79,8 @@
 "Couldn't record": "Enregistrement impossible",
 "Couldn't save the PIN. Try again.": "Impossible d'enregistrer le code PIN. Réessayez.",
 "Couldn't save the settings file": "Impossible d'enregistrer le fichier de paramètres",
+"The keyring didn't answer, so your login is still in it. MemoCtrl deletes it as soon as the keyring answers.": "Le trousseau n'a pas répondu, votre connexion s'y trouve donc encore. MemoCtrl la supprime dès que le trousseau répond.",
+"This memo was deleted meanwhile. Your text is saved as a new memo.": "Ce mémo a été supprimé entre-temps. Votre texte est enregistré comme nouveau mémo.",
 "Couldn't save your login in the keyring.": "Impossible d'enregistrer votre connexion dans le trousseau.",
 "Couldn't set up fingerprint unlock": "Impossible de configurer le déverrouillage par empreinte",
 "Couldn't sync a memo": "Impossible de synchroniser un mémo",

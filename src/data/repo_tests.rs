@@ -28,6 +28,11 @@ struct Srv {
     hidden: String,
     late: Option<(String, String)>,
     refused: usize,
+    /// The list comes back empty, though the memos are there; a sign-in page answers every delete.
+    empty_list: bool,
+    page: bool,
+    /// A proxy before the server that knows no such address.
+    proxy: Option<Value>,
 }
 type S = Arc<Mutex<Srv>>;
 
@@ -82,7 +87,7 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
     let js: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let mut g = s.lock().unwrap();
     let (mut code, mut lost) = (200, false);
-    let missing = json!({"code": 5, "message": "not found"});
+    let missing = json!({"code": 5, "message": "memo not found"});
     let own_id = |g: &mut Srv, key: &str| {
         g.next += 1;
         let sent = query.split('&').find_map(|q| q.strip_prefix(key)).map(str::to_string);
@@ -93,6 +98,11 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
     let out = match (method.as_str(), rest) {
         ("GET", "instance/profile") => json!({"version": "0.26.0"}),
         ("GET", "auth/me") => json!({"user": {"name": "users/1", "username": "alice", "role": "USER"}}),
+        ("GET", "memos") if g.empty_list => json!({}),
+        ("DELETE", _) if g.page => {
+            let mut c = c;
+            return write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 20\r\nConnection: close\r\n\r\n<html>Sign in</html>").ok();
+        }
         ("GET", "memos") => {
             let state = if query.contains("ARCHIVED") { "ARCHIVED" } else { "NORMAL" };
             json!({"memos": g.memos.iter().filter(|m| m["state"] == state).collect::<Vec<_>>()})
@@ -129,6 +139,10 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
             lost = g.lose_file > 0;
             g.lose_file = g.lose_file.saturating_sub(1);
             f
+        }
+        ("GET", p) if g.proxy.is_some() && p.starts_with("memos/") => {
+            code = 404;
+            g.proxy.clone()?
         }
         ("GET", p) if g.fail_look && (p.starts_with("memos/") || p.starts_with("attachments/")) => {
             code = 500;
@@ -475,4 +489,124 @@ fn a_sync_after_rows_were_lost() {
     edit(&r, &untouched, |m| (m.content, m.needs_sync) = ("Changed later".into(), true));
     assert!(sync(&r));
     assert_eq!(s.lock().unwrap().memos.len(), 4);
+}
+
+/// Every memo is gone here only when the server says so itself.
+#[test]
+fn an_empty_list_deletes_nothing() {
+    let (s, r) = start();
+    let id = note(&r, "Buy bread");
+    note(&r, "Call the plumber");
+    assert!(sync(&r));
+    s.lock().unwrap().empty_list = true;
+    assert!(sync(&r));
+    assert_eq!(here(&r), ["Buy bread", "Call the plumber"]);
+    // Changed here meanwhile: no second memo on the server.
+    edit(&r, &id, |m| m.content = "Buy milk".into());
+    let creates = s.lock().unwrap().creates;
+    assert!(sync(&r) && s.lock().unwrap().creates == creates);
+    // It can't be asked: they stay too, and it's told.
+    s.lock().unwrap().fail_look = true;
+    assert!(!sync(&r) && here(&r).len() == 2);
+    {
+        let mut g = s.lock().unwrap();
+        (g.empty_list, g.fail_look) = (false, false);
+    }
+    assert!(sync(&r));
+    assert_eq!(texts(&s), ["Buy milk", "Call the plumber"]);
+    // Deleted elsewhere: gone here as well.
+    s.lock().unwrap().memos.remove(0);
+    assert!(sync(&r) && here(&r).len() == 1);
+}
+
+#[test]
+fn a_sign_in_page_is_not_a_delete() {
+    let (s, r) = start();
+    let id = note(&r, "Buy bread");
+    assert!(sync(&r));
+    s.lock().unwrap().page = true;
+    edit(&r, &id, |m| m.is_deleted = true);
+    assert!(!push(&r, &id) && !sync(&r));
+    assert!(db::get_memo(&id, &r.account_key).is_some_and(|m| m.is_deleted && m.needs_sync));
+    s.lock().unwrap().page = false;
+    assert!(sync(&r));
+    assert!(texts(&s).is_empty() && db::get_memo(&id, &r.account_key).is_none());
+}
+
+#[test]
+fn only_memos_own_not_found_counts() {
+    let (s, r) = start();
+    note(&r, "Buy bread");
+    assert!(sync(&r));
+    s.lock().unwrap().empty_list = true;
+    // A page, a proxy's own words, and the web gateway of Memos for an address it doesn't know.
+    let bare = |code: Value| json!({"code": code, "message": "Not Found"});
+    for said in [json!("<html>Not Found</html>"), json!({"message": "Not Found"}), json!({"message": "memo not found"}), json!({"code": 404, "message": "no such page"}), json!({"code": 5}), bare(json!(5)), bare(json!("not_found"))] {
+        s.lock().unwrap().proxy = Some(said.clone());
+        assert!(!sync(&r) && here(&r) == ["Buy bread"], "{said}");
+    }
+    s.lock().unwrap().proxy = Some(json!({"code": 5, "message": "memo not found"}));
+    assert!(sync(&r) && here(&r).is_empty());
+}
+
+/// The lock came on over changes in a memo that is deleted elsewhere before it's opened again.
+#[test]
+fn changes_kept_aside_outlive_their_memo() {
+    let (s, r) = start();
+    let id = note(&r, "Buy bread");
+    assert!(sync(&r));
+    let key = prefs::edit_key(&r.account_key, &id);
+    prefs::save_draft(&key, &prefs::Draft { content: "Buy bread and milk".into(), location: None });
+    s.lock().unwrap().memos.clear();
+    assert!(sync(&r));
+    assert_eq!(here(&r), ["Buy bread and milk"]);
+    assert!(prefs::draft(&key).content.is_empty());
+    assert!(sync(&r));
+    assert_eq!((texts(&s), here(&r)), (vec!["Buy bread and milk".to_string()], vec!["Buy bread and milk".to_string()]));
+}
+
+/// A photo added to a memo that is deleted elsewhere before it's uploaded: it isn't on the server, so the memo
+/// is sent as a new one, with it.
+#[test]
+fn a_file_not_yet_uploaded_keeps_its_memo() {
+    let (s, r) = start();
+    let id = note(&r, "Garden");
+    assert!(sync(&r));
+    s.lock().unwrap().memos.clear();
+    let f = std::env::temp_dir().join(format!("memoctrl-photo-{}.txt", uuid()));
+    std::fs::write(&f, b"hello").unwrap();
+    // (As the editor adds it: also with autosave off.)
+    let a = r.create_resource("a.txt", Some("text/plain"), &f, Some(&id)).unwrap();
+    let _ = std::fs::remove_file(&f);
+    assert!(db::get_memo(&id, &r.account_key).unwrap().needs_sync);
+    assert!(sync(&r));
+    assert!(existing_local_file(&db::get_resource(&a.identifier, &r.account_key).unwrap()).is_some());
+    let g = s.lock().unwrap();
+    assert_eq!((g.memos.len(), g.files.len(), g.memos[0]["attachments"].as_array().unwrap().len()), (1, 1, 1));
+}
+
+/// Changed here (with a photo that isn't sent yet) and on the server: two memos, each with files of its own.
+#[test]
+fn a_conflict_keeps_the_photo_that_was_not_sent() {
+    let (s, r) = start();
+    let id = note(&r, "Garden");
+    assert!(sync(&r));
+    file(&r, &id);
+    edit(&r, &id, |m| m.content = "Garden, here".into());
+    {
+        let mut g = s.lock().unwrap();
+        g.next += 100;
+        let at = time(now_ms() / 1000 + g.next);
+        (g.memos[0]["content"], g.memos[0]["updateTime"]) = (json!("Garden, there"), json!(at));
+    }
+    assert!(sync(&r));
+    assert_eq!(here(&r), ["Garden, here", "Garden, there"]);
+    let copy = db::all_for_sync(&r.account_key).into_iter().find(|m| m.content == "Garden, here").unwrap();
+    let files = db::memo_resources(&copy.identifier, &r.account_key);
+    assert!(files.len() == 1 && existing_local_file(&files[0]).is_some());
+    // The other one goes: the photo stays with the copy.
+    r.delete_memo(&id);
+    assert!(sync(&r) && existing_local_file(&files[0]).is_some());
+    let g = s.lock().unwrap();
+    assert_eq!((g.memos.len(), g.memos[0]["attachments"].as_array().unwrap().len()), (1, 1));
 }

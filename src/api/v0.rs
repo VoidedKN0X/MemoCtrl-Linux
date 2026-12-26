@@ -231,7 +231,7 @@ impl MemosV0 {
     }
 
     pub async fn delete_memo(&self, remote_id: &str) -> Result<()> {
-        fetch_text(self.req(reqwest::Method::DELETE, self.url(&format!("api/v1/memo/{remote_id}")))).await?;
+        fetch_done(self.req(reqwest::Method::DELETE, self.url(&format!("api/v1/memo/{remote_id}")))).await?;
         Ok(())
     }
 
@@ -257,7 +257,7 @@ impl MemosV0 {
     }
 
     pub async fn delete_resource(&self, remote_id: &str) -> Result<()> {
-        fetch_text(self.req(reqwest::Method::DELETE, self.url(&format!("api/v1/resource/{remote_id}")))).await?;
+        fetch_done(self.req(reqwest::Method::DELETE, self.url(&format!("api/v1/resource/{remote_id}")))).await?;
         Ok(())
     }
 
@@ -299,18 +299,18 @@ impl MemosV0 {
         let user = self.me().await?;
         let mut u = self.url("api/v2/tags:rename");
         u.query_pairs_mut().append_pair("user", &format!("users/{}", user.id)).append_pair("oldName", old).append_pair("newName", new);
-        fetch_text(self.req(reqwest::Method::PATCH, u).json(&json!({}))).await?;
+        fetch_done(self.req(reqwest::Method::PATCH, u).json(&json!({}))).await?;
         Ok(true)
     }
 
     pub async fn delete_tag(&self, tag: &str) -> Result<()> {
-        fetch_text(self.req(reqwest::Method::POST, self.url("api/v1/tag/delete")).json(&json!({"name": tag}))).await?;
+        fetch_done(self.req(reqwest::Method::POST, self.url("api/v1/tag/delete")).json(&json!({"name": tag}))).await?;
         Ok(())
     }
 
     pub async fn revoke_token(&self, token_id: &str) -> Result<()> {
         let Some(token) = self.token.clone() else { return Ok(()) };
-        fetch_text(self.req(reqwest::Method::DELETE, self.url(&format!("api/v2/{token_id}/access_tokens/{token}")))).await?;
+        fetch_done(self.req(reqwest::Method::DELETE, self.url(&format!("api/v2/{token_id}/access_tokens/{token}")))).await?;
         Ok(())
     }
 }
