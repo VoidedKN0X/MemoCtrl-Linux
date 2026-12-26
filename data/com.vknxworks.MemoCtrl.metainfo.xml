@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.23" date="2026-12-26">
+      <description>
+        <p>A memo that was changed on two devices no longer loses either text. What you wrote on this device stays in its memo, with its files; the text from the other device becomes a second memo, and MemoCtrl says so. Before, saving or autosave on this device could replace the other text, and after a sync your own text was the one that moved to a new memo.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.23</url>
+    </release>
     <release version="1.0.22" date="2026-12-26">
       <description>
         <p>Text you're writing isn't lost any more when the memo is deleted on another device meanwhile. MemoCtrl keeps it as a new memo and says so. Tried on a phone with autosave on and off, and with the app lock coming on in the middle of it. The last words are also saved when the window closes right after them.</p>

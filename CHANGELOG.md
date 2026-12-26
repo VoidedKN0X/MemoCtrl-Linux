@@ -4,6 +4,24 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.23 (2026-12-26)
+
+A memo that was changed on two devices no longer loses either text. What you wrote on this device stays in its memo, with its files; the text from the other device becomes a second memo, and MemoCtrl says so. Before, saving or autosave on this device could replace the other text, and after a sync your own text was the one that moved to a new memo.
+
+- This also goes for a draft that the app lock kept: it comes back when you open the memo again.
+- The note about a second memo waits until you can see it: after unlocking, when you return to the app, or when an open sheet closes.
+- MemoCtrl asks the server for a memo before it sends a change of it.
+- When the two devices chose differently who can see a memo, the stricter choice counts. An open memo shows it when the server's choice changes.
+- A file added on the other device stays with the memo (found by reading, not tried on a phone).
+
+If MemoCtrl is closed at the very moment a new memo is being saved and the server's answer is lost, that memo can still be there twice. Its text isn't lost.
+
+Turning on "Unlock with fingerprint" asks for your PIN first now, so that nobody else can add a finger as a way in. Tried with a stand-in reader; a real finger was not tried.
+
+The page that asks for your PIN in Settings has a back button now, and leaving it while the PIN is being checked turns nothing on or off afterwards.
+
+Tried on a phone against a stand-in server, also as an update from 1.0.22 with a change still waiting to be sent; not with a real Memos server.
+
 ## v1.0.22 (2026-12-26)
 
 Text you're writing isn't lost any more when the memo is deleted on another device meanwhile. MemoCtrl keeps it as a new memo and says so. Tried on a phone with autosave on and off, and with the app lock coming on in the middle of it. The last words are also saved when the window closes right after them.
