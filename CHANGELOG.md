@@ -4,6 +4,28 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.24 (2026-12-26)
+
+Memos and photos:
+
+- A memo with a photo that was deleted on another device and changed on this phone comes back with its photo. Before, the memo came back without it.
+- When a photo was removed from a memo on another device and you changed the text here meanwhile, that memo could no longer be saved to the server: every sync was refused. Now a photo that is missing there is sent again from the copy on this phone, or left out when there is no copy.
+
+Both found in tests against a stand-in server. How Memos 0.25 and 0.26 answer in the second case is by reading their code.
+
+Signing in: when Memos no longer accepts your sign-in, MemoCtrl tells you once and stops sending it. It tries again when you sync by hand, after a new sign-in or when you open the app again. A page of a Wi-Fi network or a proxy in between doesn't count as a refusal: then it just goes on trying.
+
+Better:
+
+- Pages and buttons fit the screen with very large text in German and French, the sign-in page too, and longer descriptions aren't cut off after a few lines.
+- The dots of a long PIN stay on the screen.
+- A screen reader reads the delete key of the PIN pad by its name.
+- The corners of a long message no longer cut into its words.
+
+Security: stricter checks when you change the PIN, turn on the fingerprint or turn off the app lock. When a finger is added to the phone or removed, the app asks for the PIN. If you use the fingerprint, MemoCtrl asks for the PIN once after this update.
+
+Tried on a Fairphone 6 with a stand-in server and a stand-in fingerprint reader, with the update from 1.0.23; the PIN, the memos and the settings stay. French, the names for a screen reader and the refused sign-in on a PC with the phone's system. Not tried: a real Memos server, a real finger.
+
 ## v1.0.23 (2026-12-26)
 
 A memo that was changed on two devices no longer loses either text. What you wrote on this device stays in its memo, with its files; the text from the other device becomes a second memo, and MemoCtrl says so. Before, saving or autosave on this device could replace the other text, and after a sync your own text was the one that moved to a new memo.

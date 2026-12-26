@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.24" date="2026-12-26">
+      <description>
+        <p>Memos and photos:</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.24</url>
+    </release>
     <release version="1.0.23" date="2026-12-26">
       <description>
         <p>A memo that was changed on two devices no longer loses either text. What you wrote on this device stays in its memo, with its files; the text from the other device becomes a second memo, and MemoCtrl says so. Before, saving or autosave on this device could replace the other text, and after a sync your own text was the one that moved to a new memo.</p>
