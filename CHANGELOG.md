@@ -4,6 +4,16 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.25 (2026-12-27)
+
+In light mode the Close and Share buttons over an opened picture were nearly invisible, dark on black. They are white now.
+
+- Leaving Settings while MemoCtrl asked for your finger could still turn fingerprint unlock on. The question now ends when you leave the page. (Seen on a Fairphone 6 with a stand-in fingerprint reader; not tried with a real finger.)
+- When the first picture of a memo couldn't be shown, a tap on another one could open the first, going by the code. The one you tap opens now.
+- A picture that says it is larger than 110 megapixels (65 when it comes from another website) isn't opened any more; you read "Can't show this picture". A small file can claim any size, and opening it could take all of the phone's memory, going by the code.
+- **Changed:** drawings (SVG) from other websites, such as the badges on project pages, aren't shown any more: "Can't show this picture" stands there. Such a drawing can hold a picture of any size.
+- A screen reader says what the account button is, not only its letter.
+
 ## v1.0.24 (2026-12-26)
 
 Memos and photos:

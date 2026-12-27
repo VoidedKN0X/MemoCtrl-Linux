@@ -59,10 +59,13 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="1.0.24" date="2026-12-26">
+    <release version="1.0.25" date="2026-12-27">
       <description>
-        <p>Memos and photos:</p>
+        <p>In light mode the Close and Share buttons over an opened picture were nearly invisible, dark on black. They are white now.</p>
       </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.25</url>
+    </release>
+    <release version="1.0.24" date="2026-12-26">
       <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.24</url>
     </release>
     <release version="1.0.23" date="2026-12-26">
