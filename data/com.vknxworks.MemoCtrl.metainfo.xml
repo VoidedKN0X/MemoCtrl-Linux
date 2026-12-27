@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.26" date="2026-12-27">
+      <description>
+        <p>A message now shows on the sheet that is open instead of behind it. Adding or removing a linked memo keeps a link that was added on another device in the meantime, and changes nothing when the server's list couldn't be read in full.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.26</url>
+    </release>
     <release version="1.0.25" date="2026-12-27">
       <description>
         <p>In light mode the Close and Share buttons over an opened picture were nearly invisible, dark on black. They are white now.</p>

@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.26 (2026-12-27)
+
+A message now shows on the sheet that is open instead of behind it. Adding or removing a linked memo keeps a link that was added on another device in the meantime, and changes nothing when the server's list couldn't be read in full.
+
 ## v1.0.25 (2026-12-27)
 
 In light mode the Close and Share buttons over an opened picture were nearly invisible, dark on black. They are white now.
