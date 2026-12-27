@@ -325,10 +325,13 @@ pub fn view_urls(w: &impl IsA<gtk::Widget>, urls: Vec<String>, start: usize) {
     update(start);
     carousel.connect_page_changed(move |_, i| update(i as usize));
     let c2 = carousel.clone();
-    glib::idle_add_local_once(move || {
-        if let Some(p) = c2.nth_page(start as u32).into() {
-            c2.scroll_to(&p, false);
+    // Once the carousel has its size: before that it can stay on the first.
+    carousel.add_tick_callback(move |_, _| {
+        if c2.width() == 0 {
+            return glib::ControlFlow::Continue;
         }
+        c2.scroll_to(&c2.nth_page(start as u32), false);
+        glib::ControlFlow::Break
     });
     let d2 = d.clone();
     close.connect_clicked(move |_| {

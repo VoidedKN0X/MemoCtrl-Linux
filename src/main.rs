@@ -19,6 +19,7 @@ mod api;
 mod nethost;
 mod refused;
 mod ntfyctrl;
+mod picsize;
 mod bg;
 mod data;
 mod events;

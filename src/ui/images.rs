@@ -5,13 +5,15 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use futures_util::StreamExt;
 use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, gio, glib, graphene};
 
 use crate::data::{accounts, files};
-use crate::rt;
+use crate::i18n::t;
+use crate::{picsize, rt};
 
 /// The token of the signed-in account, when [url] is on its own server.
 pub fn token_for(url: &str) -> Option<String> {
@@ -77,8 +79,30 @@ fn pixbuf_texture(p: &gtk::gdk_pixbuf::Pixbuf) -> gdk::Texture {
     gdk::MemoryTexture::new(p.width(), p.height(), format, &p.read_pixel_bytes(), p.rowstride() as usize).upcast()
 }
 
+/// Pictures that weren't opened (picsize.rs): their place says so.
+static REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether [data], from [uri], may be decoded: a picture from somebody else's website has a lower limit than one of
+/// your own memos.
+fn may_open(uri: &str, data: &[u8]) -> bool {
+    if crate::api::is_web(uri) && token_for(uri).is_none() { picsize::sent_opens(data) } else { picsize::opens(data, picsize::OWN) }
+}
+
+/// In place of a picture that wasn't opened: a sentence.
+fn sentence(pic: &gtk::Picture) -> Option<gdk::Paintable> {
+    let l = pic.create_pango_layout(Some(t("Can't show this picture")));
+    l.set_width(160 * gtk::pango::SCALE);
+    l.set_wrap(gtk::pango::WrapMode::WordChar);
+    l.set_alignment(gtk::pango::Alignment::Center);
+    let s = gtk::Snapshot::new();
+    s.translate(&graphene::Point::new(20.0, ((200 - l.pixel_size().1) as f32 / 2.0).max(0.0)));
+    s.append_layout(&l, &pic.color());
+    s.to_paintable(Some(&graphene::Size::new(200.0, 200.0)))
+}
+
 /// Decodes a picture, scaled down to at most [max] pixels on its longest side. Runs anywhere.
 fn decode(data: &[u8], max: i32) -> Option<gdk::Texture> {
+    let _turn = picsize::turn_for(data);
     let bytes = glib::Bytes::from(data);
     let stream = gio::MemoryInputStream::from_bytes(&bytes);
     let pb = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, max, max, true, gio::Cancellable::NONE).ok();
@@ -116,7 +140,14 @@ pub async fn texture(uri: &str, max: i32) -> Option<gdk::Texture> {
     }
     let u = uri.to_string();
     let t = rt::run(async move {
-        let b = bytes_of(u).await?;
+        let b = bytes_of(u.clone()).await?;
+        if !may_open(&u, &b) {
+            let mut r = REFUSED.lock().unwrap();
+            if !r.contains(&u) {
+                r.push(u);
+            }
+            return None;
+        }
         tokio::task::spawn_blocking(move || decode(&b, max)).await.ok().flatten()
     })
     .await?;
@@ -128,10 +159,13 @@ pub async fn texture(uri: &str, max: i32) -> Option<gdk::Texture> {
 pub fn load_into(pic: &gtk::Picture, uri: &str, max: i32) {
     let (p, u) = (pic.downgrade(), uri.to_string());
     rt::spawn_local(async move {
-        if let Some(t) = texture(&u, max).await {
-            if let Some(p) = p.upgrade() {
-                p.set_paintable(Some(&t));
-            }
+        let tex = texture(&u, max).await;
+        let Some(p) = p.upgrade() else { return };
+        if let Some(tex) = tex {
+            p.set_paintable(Some(&tex));
+        } else if REFUSED.lock().unwrap().contains(&u) {
+            p.set_paintable(sentence(&p).as_ref());
+            p.set_alternative_text(Some(t("Can't show this picture")));
         }
     });
 }

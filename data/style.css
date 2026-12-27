@@ -160,7 +160,7 @@ headerbar.ctrl-backbar .start > .square-button { margin-right: 14px; }
 .map-area { background: var(--card-bg-color); }
 .osm-credit { background: rgba(255, 255, 255, 0.75); color: black; font-family: monospace; font-size: 8.25pt; padding: 2px 6px; }
 .viewer { background: black; }
-.viewer label { color: white; }
+.viewer label, .viewer headerbar, .viewer headerbar button, .viewer picture { color: white; }
 /* The app lock */
 .lock-badge { border-radius: 24px; background: var(--accent-bg-color); color: var(--accent-fg-color); min-width: 72px; min-height: 72px; }
 .pin-dots { font-size: 21pt; letter-spacing: 8px; color: var(--window-fg-color); }
