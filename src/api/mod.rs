@@ -691,8 +691,8 @@ impl Remote {
     pub async fn list_relations(&self, id: &str) -> Result<Vec<RemoteRelation>> {
         self.v1()?.list_relations(id).await
     }
-    pub async fn set_references(&self, id: &str, related: &[String]) -> Result<()> {
-        self.v1()?.set_references(id, related).await
+    pub async fn change_reference(&self, id: &str, related: &str, on: bool) -> Result<()> {
+        self.v1()?.change_reference(id, related, on).await
     }
     pub async fn list_views(&self) -> Result<Vec<SavedView>> {
         self.v1()?.list_views().await
@@ -760,7 +760,7 @@ mod live {
             let list = r.list_memos().await.expect("list");
             assert!(list.iter().any(|x| x.remote_id == m.remote_id && x.date == 1_700_000_000_000));
             let other = r.create_memo(&new_id(), "Second", Visibility::Private, &[], None, None).await.expect("second");
-            r.set_references(&m.remote_id, &[other.remote_id.clone()]).await.expect("refs");
+            r.change_reference(&m.remote_id, &other.remote_id, true).await.expect("refs");
             let rel = r.list_relations(&m.remote_id).await.expect("relations");
             println!("relations {}", rel.len());
             assert_eq!(rel.len(), 1);

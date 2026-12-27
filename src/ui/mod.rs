@@ -13,6 +13,7 @@ pub mod markdown;
 pub mod memos;
 pub mod places;
 pub mod search;
+pub mod says;
 pub mod settings;
 pub mod sheet;
 pub mod signin;

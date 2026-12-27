@@ -349,6 +349,7 @@ pub fn view_urls(w: &impl IsA<gtk::Widget>, urls: Vec<String>, start: usize) {
             }
         });
     });
+    crate::ui::says::says(&d);
     d.present(Some(w));
 }
 

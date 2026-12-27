@@ -175,16 +175,17 @@ impl Window {
         }
     }
     pub fn toast(&self, t: &str) {
-        // A long text wraps instead of being cut off at the edge of the message.
-        let toast = adw::Toast::new("");
-        // Fewer characters a line when the text is large, or the message is measured wider than the screen,
-        // too low for its lines, and the first and last line are cut off.
-        let chars = (30.0 * 98304.0 / gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64) as i32;
-        let label = gtk::Label::builder().label(t).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(chars).justify(gtk::Justification::Center).build();
-        toast.set_custom_title(Some(&label));
-        toast.set_timeout(4);
         self.lift_toasts();
-        self.0.toasts.add_toast(toast);
+        let (text, at, again) = (t.to_string(), lock::locks(), Cell::new(false));
+        crate::ui::says::say(&self.0.win, &self.0.toasts, move || {
+            let toast = message(&text);
+            // Made again: its sheet closed. When the app was locked since, the message ends there too.
+            if again.replace(true) && lock::locks() != at {
+                let toast = toast.clone();
+                glib::idle_add_local_once(move || toast.dismiss());
+            }
+            toast
+        });
     }
     pub fn set_before_lock(&self, f: Option<Rc<dyn Fn()>>) {
         self.0.before_lock.replace(f);
@@ -447,4 +448,17 @@ thread_local! {
 /// The floating New memo button came on screen or left it (messages keep clear of it).
 pub fn fab_shown(on: bool) {
     FAB_SHOWN.with(|f| f.set(on));
+}
+
+/// A message: long text on several lines, never wider than the screen.
+fn message(t: &str) -> adw::Toast {
+    // A long text wraps instead of being cut off at the edge of the message.
+    let toast = adw::Toast::new("");
+    // Fewer characters a line when the text is large, or the message is measured wider than the screen,
+    // too low for its lines, and the first and last line are cut off. (The picture viewer is narrower than the page.)
+    let chars = (26.0 * 98304.0 / gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64) as i32;
+    let label = gtk::Label::builder().label(t).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(chars).justify(gtk::Justification::Center).build();
+    toast.set_custom_title(Some(&label));
+    toast.set_timeout(4);
+    toast
 }

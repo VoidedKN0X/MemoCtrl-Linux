@@ -169,6 +169,10 @@ pub struct Draft {
 }
 
 fn drafts_path() -> PathBuf {
+    // (In unit tests a folder of its own for each run: a file left there makes the next run ask the keyring for a lock.)
+    #[cfg(test)]
+    return std::env::temp_dir().join(format!("memoctrl-unit-{}", std::process::id())).join("drafts.json");
+    #[cfg(not(test))]
     gtk::glib::user_data_dir().join("memoctrl").join("drafts.json")
 }
 

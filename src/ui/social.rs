@@ -188,10 +188,10 @@ fn show(win: &Window, root: &gtk::Box, id: &str, visibility: Visibility, archive
         for r in &outgoing {
             let remove: Option<Rc<dyn Fn()>> = if may_link {
                 let (ch, rem, idc) = (change.clone(), s.remote().clone(), id.to_string());
-                let keep: Vec<String> = outgoing.iter().filter(|x| x.related != r.related).map(|x| x.related.clone()).collect();
+                let gone = r.related.clone();
                 Some(Rc::new(move || {
-                    let (rem, idc, keep) = (rem.clone(), idc.clone(), keep.clone());
-                    ch(Box::pin(async move { rem.set_references(&idc, &keep).await }));
+                    let (rem, idc, gone) = (rem.clone(), idc.clone(), gone.clone());
+                    ch(Box::pin(async move { rem.change_reference(&idc, &gone, false).await }));
                 }))
             } else {
                 None
@@ -209,12 +209,10 @@ fn show(win: &Window, root: &gtk::Box, id: &str, visibility: Visibility, archive
             b.connect_clicked(move |_| {
                 let mut exclude = linked.clone();
                 exclude.push(idc.clone());
-                let (ch, rem, idc, linked) = (ch.clone(), rem.clone(), idc.clone(), linked.clone());
+                let (ch, rem, idc) = (ch.clone(), rem.clone(), idc.clone());
                 link_picker(&w, exclude, move |picked| {
-                    let mut all = linked.clone();
-                    all.push(picked);
                     let (rem, idc) = (rem.clone(), idc.clone());
-                    ch(Box::pin(async move { rem.set_references(&idc, &all).await }));
+                    ch(Box::pin(async move { rem.change_reference(&idc, &picked, true).await }));
                 });
             });
             col.append(&b);

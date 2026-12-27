@@ -15,6 +15,40 @@ use super::*;
 use crate::i18n::t;
 use crate::util::{parse_rfc3339, to_rfc3339, to_rfc3339_ms};
 
+/// The linked memos with `related` added or taken away.
+fn linked(there: &[String], related: &str, on: bool) -> Vec<String> {
+    let mut v: Vec<String> = there.iter().filter(|r| on || id_of(r) != id_of(related)).cloned().collect();
+    if on && !v.iter().any(|r| id_of(r) == id_of(related)) {
+        v.push(related.into());
+    }
+    v
+}
+
+#[cfg(test)]
+mod link_tests {
+    #[test]
+    fn links_that_cannot_be_read_are_seen() {
+        let ok = |s: &str| super::MemosV1::all_readable(&serde_json::from_str(s).unwrap());
+        let one = r#"{"memo":{"name":"memos/a"},"relatedMemo":{"name":"memos/b"},"type":"REFERENCE"}"#;
+        assert!(ok(r#"{"relations":[],"nextPageToken":""}"#));
+        assert!(ok(&format!(r#"{{"relations":[{one}]}}"#)));
+        assert!(!ok("{}"));
+        assert!(!ok(r#"{"relations":null}"#));
+        assert!(!ok(&format!(r#"{{"relations":[{one},{{"memo":{{"name":"memos/a"}},"type":"REFERENCE"}}]}}"#)));
+        assert!(!ok(r#"{"relations":[{"memo":{"name":"memos/a"},"relatedMemo":{"name":"memos/b"},"type":"SOMETHING"}]}"#));
+    }
+
+    #[test]
+    fn a_link_made_elsewhere_stays() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // The page knew a; b was linked since.
+        assert_eq!(super::linked(&v(&["memos/a", "memos/b"]), "memos/c", true), v(&["memos/a", "memos/b", "memos/c"]));
+        assert_eq!(super::linked(&v(&["memos/a", "memos/b"]), "memos/a", false), v(&["memos/b"]));
+        assert_eq!(super::linked(&v(&["memos/a"]), "a", true), v(&["memos/a"]));
+        assert_eq!(super::linked(&v(&["memos/b"]), "memos/a", false), v(&["memos/b"]));
+    }
+}
+
 const PAGE_SIZE: usize = 200;
 /// Comments, reactions and relations of one memo are read up to this many.
 const MAX_LISTED: usize = 1000;
@@ -142,7 +176,8 @@ struct V1ListReactions {
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct V1ListRelations {
-    relations: Vec<V1Relation>,
+    /// None: the answer doesn't say.
+    relations: Option<Vec<V1Relation>>,
     next_page_token: Option<String>,
 }
 
@@ -938,7 +973,13 @@ impl MemosV1 {
     }
 
     pub async fn list_relations(&self, id: &str) -> Result<Vec<RemoteRelation>> {
+        Ok(self.read_relations(id).await?.0)
+    }
+
+    /// The links of a memo that can be read, and whether those are all of them.
+    async fn read_relations(&self, id: &str) -> Result<(Vec<RemoteRelation>, bool)> {
         let mut out = vec![];
+        let mut whole = true;
         let mut token: Option<String> = None;
         loop {
             let p: V1ListRelations = self
@@ -954,16 +995,37 @@ impl MemosV1 {
                     fetch_json(self.get(u))
                 })
                 .await?;
-            out.extend(p.relations.iter().filter_map(Self::convert_relation));
+            whole &= Self::all_readable(&p);
+            out.extend(p.relations.iter().flatten().filter_map(Self::convert_relation));
             token = non_empty(p.next_page_token);
             if token.is_none() || out.len() >= MAX_LISTED {
                 break;
             }
         }
-        Ok(out)
+        Ok((out, whole && token.is_none()))
     }
 
-    pub async fn set_references(&self, id: &str, related: &[String]) -> Result<()> {
+    /// Whether every link in the answer can be read (and it says which there are, also when there are none).
+    fn all_readable(p: &V1ListRelations) -> bool {
+        p.relations.as_ref().is_some_and(|l| l.iter().all(|r| matches!(r.kind.as_deref(), Some("REFERENCE" | "COMMENT")) && Self::convert_relation(r).is_some()))
+    }
+
+    /// Links a memo to `related`, or takes that link away. Memos only takes the whole list: it's read right before, so a
+    /// link made elsewhere since the page opened stays.
+    pub async fn change_reference(&self, id: &str, related: &str, on: bool) -> Result<()> {
+        static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _one = ONE_AT_A_TIME.lock().await;
+        let (all, whole) = self.read_relations(id).await?;
+        if !whole {
+            // What wasn't read would be gone.
+            return Err(ApiError::api(t("Unexpected answer from the server. Is this a Memos server?")));
+        }
+        let there: Vec<String> = all.iter().filter(|r| !r.comment && id_of(&r.memo) == id_of(id)).map(|r| r.related.clone()).collect();
+        let next = linked(&there, related, on);
+        if next == there { Ok(()) } else { self.set_references(id, &next).await }
+    }
+
+    async fn set_references(&self, id: &str, related: &[String]) -> Result<()> {
         let me = format!("memos/{}", id_of(id));
         let body = json!({"relations": related.iter().map(|r| json!({"memo": {"name": me}, "relatedMemo": {"name": format!("memos/{}", id_of(r))}, "type": "REFERENCE"})).collect::<Vec<_>>()});
         self.routed(false, || fetch_done(self.req(reqwest::Method::PATCH, self.api(&format!("memos/{}/relations", id_of(id)))).json(&body))).await?;
