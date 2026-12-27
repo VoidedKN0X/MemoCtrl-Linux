@@ -117,17 +117,17 @@ fn build(win: &Window, col: &gtk::Box) {
                     rt::spawn_local(async { rt::run(lock::disable_fingerprint()).await });
                     return;
                 }
-                let w2 = w.clone();
+                let (w2, stays) = (w.clone(), crate::ui::lock::page_stays(&w));
                 crate::ui::lock::before_fingerprint(&w, std::rc::Rc::new(move |at| {
                     if lock::locks() != at {
                         return;
                     }
                     // Confirm your fingerprint once before it can unlock.
-                    let w = w2.clone();
+                    let (w, stays) = (w2.clone(), stays.clone());
                     w.toast(t("Touch the fingerprint sensor"));
                     rt::spawn_local(async move {
                         let front = w.widget().clone();
-                        let matched = fprint::ask(None, || lock::locks() == at && front.is_active()).await == fprint::Answer::Match;
+                        let matched = fprint::ask(None, || lock::locks() == at && front.is_active() && stays()).await == fprint::Answer::Match;
                         let fingers = if matched { fprint::fingers().await } else { None };
                         let ok = lock::locks() == at && rt::run(lock::enable_fingerprint(fingers)).await;
                         if lock::locks() != at {

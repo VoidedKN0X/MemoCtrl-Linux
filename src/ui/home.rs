@@ -32,6 +32,8 @@ pub fn profile_button(win: &Window) -> gtk::Widget {
     } else {
         b.set_label(&ini);
     }
+    // (Its text, the initial, is its name otherwise.)
+    b.reset_relation(gtk::AccessibleRelation::LabelledBy);
     b.update_property(&[gtk::accessible::Property::Label(t("You"))]);
     let w = win.clone();
     b.connect_clicked(move |_| w.push(&crate::ui::you::page(&w)));

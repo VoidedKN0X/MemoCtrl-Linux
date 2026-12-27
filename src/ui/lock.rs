@@ -608,6 +608,13 @@ pub fn disable(win: &Window) {
     })));
 }
 
+/// True while the page that shows now stays in front: a question to the reader belongs to that page, and ends with it.
+pub fn page_stays(win: &Window) -> impl Fn() -> bool + Clone + 'static {
+    let nav = win.nav().clone();
+    let page = nav.visible_page();
+    move || nav.visible_page() == page
+}
+
 /// The PIN before a finger can open the app: only who knows it decides that. `then` runs after the right one, with how
 /// often the app had been locked before it was checked.
 pub fn before_fingerprint(win: &Window, then: Rc<dyn Fn(u32)>) {
