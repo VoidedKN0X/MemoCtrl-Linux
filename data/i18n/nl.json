@@ -1,5 +1,6 @@
 {
 "Can't show this picture": "Deze afbeelding kan niet getoond worden",
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Het is niet duidelijk of de nieuwe pincode bewaard is. Voer ze opnieuw in. Tot dat lukt, kan elk van beide pincodes de app openen.",
 "The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.": "De server stuurde deze wijziging door naar een ander adres ({host}), dus ze is niet uitgevoerd. Controleer het serveradres in MemoCtrl.",
 "Your memos can't be opened now": "Je memo's kunnen nu niet worden geopend",
 "This phone's keyring isn't answering, and it keeps the key to your memos and your sign-in. Nothing is lost: MemoCtrl goes on by itself when the keyring answers.": "De sleutelbos van deze telefoon antwoordt niet, en die bewaart de sleutel van je memo's en je aanmelding. Er is niets verloren: MemoCtrl gaat vanzelf verder als de sleutelbos antwoordt.",

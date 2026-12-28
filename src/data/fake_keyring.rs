@@ -25,11 +25,11 @@ pub fn ask(kind: &str, whose: &str, what: Secret) -> Result<Option<Vec<u8>>, ()>
         if k.silent {
             return Err(());
         }
-        if !matches!(what, Secret::Get) {
+        if !matches!(what, Secret::Get | Secret::GetKey) {
             k.writes += 1;
         }
         match what {
-            Secret::Get => return Ok(k.items.get(&key).cloned()),
+            Secret::Get | Secret::GetKey => return Ok(k.items.get(&key).cloned()),
             Secret::Put { value, .. } => drop(k.items.insert(key, value)),
             Secret::PutNew { value, .. } => drop(k.items.entry(key).or_insert(value)),
             Secret::Delete => drop(k.items.remove(&key)),

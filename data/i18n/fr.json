@@ -1,5 +1,6 @@
 {
 "Can't show this picture": "Impossible d'afficher cette image",
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Il n’est pas certain que le nouveau code PIN soit enregistré. Saisissez-le à nouveau. En attendant, l’un ou l’autre code peut ouvrir l’app.",
 "The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.": "Le serveur a renvoyé cette modification vers une autre adresse ({host}), elle n'a donc pas été effectuée. Vérifiez l'adresse du serveur dans MemoCtrl.",
 "Your memos can't be opened now": "Vos mémos ne peuvent pas être ouverts pour le moment",
 "This phone's keyring isn't answering, and it keeps the key to your memos and your sign-in. Nothing is lost: MemoCtrl goes on by itself when the keyring answers.": "Le trousseau de ce téléphone ne répond pas, et il garde la clé de vos mémos et votre connexion. Rien n'est perdu : MemoCtrl continue tout seul dès que le trousseau répond.",

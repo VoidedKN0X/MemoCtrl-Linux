@@ -175,7 +175,7 @@ fn fetch_key() -> Option<[u8; 32]> {
     let fut = async move {
         // Looked up; only a keyring that answered "nothing there" gets a new key, and never in the
         // place of one that is there after all.
-        if let Some(b) = keyring(crate::app_id(), "data-key", Secret::Get).await.ok()? {
+        if let Some(b) = keyring(crate::app_id(), "data-key", Secret::GetKey).await.ok()? {
             return read(b);
         }
         let mut k = [0u8; 32];
@@ -184,7 +184,7 @@ fn fetch_key() -> Option<[u8; 32]> {
         keyring(crate::app_id(), "data-key", Secret::PutNew { label: "MemoCtrl data-key".into(), value }).await.ok()?;
         MADE.store(true, std::sync::atomic::Ordering::SeqCst);
         // Only a key that reads back is used.
-        read(keyring(crate::app_id(), "data-key", Secret::Get).await.ok()??)
+        read(keyring(crate::app_id(), "data-key", Secret::GetKey).await.ok()??)
     };
     // A runtime of its own on a thread of its own: this is called from the main thread and from
     // workers, and the shared runtime may have every worker waiting.

@@ -58,5 +58,6 @@
 "Couldn't be saved": "Kon niet worden opgeslagen",
 "Nothing was deleted or signed out. Is this phone's storage full?": "Er is niets verwijderd of afgemeld. Is de opslag van deze telefoon vol?",
 "Changed on another device too. That text is now a second memo.": "Ook op een ander apparaat gewijzigd. Die tekst is nu een tweede memo.",
-"This couldn't be saved. Is this phone's storage full?": "Dit kon niet worden opgeslagen. Is de opslag van deze telefoon vol?"
+"This couldn't be saved. Is this phone's storage full?": "Dit kon niet worden opgeslagen. Is de opslag van deze telefoon vol?",
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Het is niet duidelijk of de nieuwe pincode bewaard is. Voer ze opnieuw in. Tot dat lukt, kan elk van beide pincodes de app openen."
 }
