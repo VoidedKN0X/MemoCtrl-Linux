@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.27 (2026-12-28)
+
+**Fixed: a long memo stays whole after you turned the phone.** In large text its last line could be cut off after turning the phone sideways and back. The answers of a question and long lines are whole in large text too. The app lock's PIN is kept more carefully: when the phone's storage is full or its keyring doesn't take a new PIN, MemoCtrl says so and your old PIN keeps working, and your PIN, sign-in and memos on this phone stay when the phone's keyring service, gnome-keyring, is replaced by its successor oo7. A keyring item that is there twice or lost no longer locks you out of what is on this phone. A rare case in which the app wouldn't have opened is gone; it was found in another Ctrl app and never seen in MemoCtrl. Tested on a PC with the phone's system and a made-up server: all of this, a full storage, "Forgot PIN?" and 100 starts in a row. On a Fairphone 6: the update from 1.0.26 with a PIN and a memo from before. Not tried: a real Memos server, a real finger, and turning the phone itself.
+
 ## v1.0.26 (2026-12-27)
 
 A message now shows on the sheet that is open instead of behind it. Adding or removing a linked memo keeps a link that was added on another device in the meantime, and changes nothing when the server's list couldn't be read in full.
