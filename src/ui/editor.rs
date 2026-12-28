@@ -966,6 +966,7 @@ fn location_dialog(st: &Rc<State>) {
     col.append(&lb);
     col.append(&label(&format!("{}: {}   ·   {}: {}", t("Latitude"), t("−90 to 90"), t("Longitude"), t("−180 to 180")), &["caption", "dim-label"]));
     let d = adw::AlertDialog::new(Some(t("Location")), None);
+    d.connect_map(|d| crate::ui::widgets::whole_buttons(d.upcast_ref()));
     d.set_extra_child(Some(&col));
     d.add_response("cancel", t("Cancel"));
     if cur.is_some() {
@@ -1122,6 +1123,7 @@ fn voice_dialog(st: &Rc<State>) {
     let stamp = crate::util::local(crate::util::now_ms()).and_then(|d| d.format("%Y-%m-%d %H.%M.%S").ok()).map(|s| s.to_string()).unwrap_or_default();
     let file = files::cache_dir("camera").join(format!("Voice {stamp}.ogg"));
     let d = adw::AlertDialog::new(Some(t("Recording")), None);
+    d.connect_map(|d| crate::ui::widgets::whole_buttons(d.upcast_ref()));
     let time = gtk::Label::builder().label("0:00").css_classes(["voice-time"]).build();
     let body = label(t("Speak now. The recording is attached to the memo as a sound file."), &[]);
     let col = vbox(8);

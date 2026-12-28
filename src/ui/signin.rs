@@ -221,6 +221,7 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
                     Err(SignInError::Newer(v)) => {
                         let msg = f("This server runs Memos {version}, newer than MemoCtrl was made for ({supported}). Most things should work, but a newer version can change how memos are stored.", &[("version", &v), ("supported", &accounts::supported_text())]);
                         let d = adw::AlertDialog::new(Some(t("Newer Memos version")), Some(&msg));
+                        d.connect_map(|d| crate::ui::widgets::whole_buttons(d.upcast_ref()));
                         d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Sign in anyway"))]);
                         d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
                         d.connect_response(Some("ok"), move |_, _| again(target.clone(), true));

@@ -354,6 +354,7 @@ pub fn manual_sync(win: &Window, allow_version: Option<String>, done: Option<Rc<
             Ok(Some((Some(v), m))) => {
                 let w2 = w.clone();
                 let d = adw::AlertDialog::new(Some(t("Newer Memos version")), Some(&m));
+                d.connect_map(|d| crate::ui::widgets::whole_buttons(d.upcast_ref()));
                 d.add_responses(&[("cancel", t("Cancel")), ("ok", t("Sync anyway"))]);
                 d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
                 d.connect_response(None, move |_, r| {

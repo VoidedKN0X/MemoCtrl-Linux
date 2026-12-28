@@ -356,6 +356,7 @@ pub fn move_local_row(win: &Window, local_key: &str) -> adw::ActionRow {
             let servers: Vec<_> = accounts::accounts().into_iter().filter(|a| !a.is_local()).collect();
             if servers.is_empty() {
                 let d = adw::AlertDialog::new(Some(t("Add a server first")), Some(t("Sign in to a Memos server, then come back here to move your memos to it. Signing in doesn't change the memos on this phone.")));
+                d.connect_map(|d| crate::ui::widgets::whole_buttons(d.upcast_ref()));
                 d.add_responses(&[("cancel", t("Cancel")), ("add", t("Add a server or account"))]);
                 d.set_response_appearance("add", adw::ResponseAppearance::Suggested);
                 let w2 = w.clone();
