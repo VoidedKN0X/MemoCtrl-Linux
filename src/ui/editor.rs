@@ -411,6 +411,7 @@ pub fn open(win: &Window, start: Start) {
     let view = gtk::TextView::builder().buffer(&buffer).wrap_mode(gtk::WrapMode::WordChar).top_margin(14).bottom_margin(14).left_margin(14).right_margin(14).accepts_tab(false).vexpand(true).build();
     view.set_input_hints(gtk::InputHints::SPELLCHECK | gtk::InputHints::UPPERCASE_SENTENCES | gtk::InputHints::WORD_COMPLETION);
     view.set_size_request(-1, 220);
+    crate::ui::widgets::follows_width(&view);
     let post = gtk::Button::builder().css_classes(["post-button"]).sensitive(false).valign(gtk::Align::Center).build();
     post.set_child(Some(&adw::ButtonContent::builder().icon_name("mail-send-symbolic").label(if is_edit { t("Save") } else { t("Post") }).build()));
     let vis_button = gtk::Button::builder().css_classes(["flat", "visibility-button"]).build();
