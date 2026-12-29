@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+pub mod aside;
 pub mod attachments;
 pub mod calm;
 pub mod inview;
+pub mod links;
 pub mod room;
 pub mod fit;
 pub mod calendar;
@@ -22,6 +24,7 @@ pub mod sheet;
 pub mod signin;
 pub mod social;
 pub mod tags;
+pub mod touchtext;
 pub mod views;
 pub mod widgets;
 pub mod window;

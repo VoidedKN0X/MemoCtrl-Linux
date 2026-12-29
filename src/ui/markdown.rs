@@ -284,6 +284,7 @@ impl Inline {
                 }
             });
         }
+        crate::ui::links::free(&l);
         into.append(&l);
     }
     fn push(&mut self, s: &str) {

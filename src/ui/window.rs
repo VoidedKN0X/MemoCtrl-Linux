@@ -83,6 +83,7 @@ impl Window {
         crate::ui::inview::pages(&win);
         // Closed screens are freed (release.rs).
         crate::ui::release::watch(&win, &nav);
+        crate::ui::touchtext::install(&win);
         win.connect_close_request(|w| {
             // (What was typed in an open editor, as when the lock comes on.)
             if let Some(me) = Window::current() {

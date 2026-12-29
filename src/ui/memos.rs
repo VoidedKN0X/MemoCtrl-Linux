@@ -635,22 +635,32 @@ pub fn timeline(win: &Window, tag: Option<String>, above_tabs: bool) -> gtk::Wid
         }
     }
     // Pull down at the top to sync.
-    let drag = gtk::GestureDrag::new();
-    {
-        let (w, sc) = (win.clone(), list.scroller.clone());
-        let at_top = Rc::new(Cell::new(false));
-        let at2 = at_top.clone();
-        let sc2 = sc.clone();
-        drag.connect_drag_begin(move |_, _, _| at2.set(sc2.vadjustment().value() <= 0.5));
-        drag.connect_drag_end(move |_, _, dy| {
-            if at_top.get() && dy > 140.0 && sc.vadjustment().value() <= 0.5 {
-                manual_sync(&w, None, None);
-            }
-        });
-    }
-    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
-    list.scroller.add_controller(drag);
+    let w = win.clone();
+    on_pull(&list.scroller, move || manual_sync(&w, None, None));
     overlay.upcast()
+}
+
+/// Calls `go` after pulling the list down from its top.
+pub fn on_pull(scroller: &gtk::ScrolledWindow, go: impl Fn() + 'static) {
+    let drag = gtk::GestureDrag::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
+    let from_top = Rc::new(Cell::new(false));
+    let top = |g: &gtk::GestureDrag| g.widget().and_downcast::<gtk::ScrolledWindow>().is_some_and(|s| s.vadjustment().value() <= 0.5);
+    let from = from_top.clone();
+    drag.connect_drag_begin(move |g, _, _| from.set(top(g)));
+    let from = from_top.clone();
+    drag.connect_drag_update(move |g, dx, dy| {
+        // The list would take the finger for scrolling, and the end of the pull would never be heard.
+        let finger = g.device().is_some_and(|d| d.source() == gtk::gdk::InputSource::Touchscreen);
+        if finger && from.get() && dy > 8.0 && dy > dx.abs() * 2.0 {
+            g.set_state(gtk::EventSequenceState::Claimed);
+        }
+    });
+    drag.connect_drag_end(move |g, _, dy| {
+        if from_top.get() && dy > 140.0 && top(g) {
+            go();
+        }
+    });
+    scroller.add_controller(drag);
 }
 
 /// A tag's memos (and its sub-tags), opened by tapping a #tag anywhere.

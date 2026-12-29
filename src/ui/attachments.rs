@@ -303,7 +303,7 @@ pub fn view_urls(w: &impl IsA<gtk::Widget>, urls: Vec<String>, start: usize) {
     }
     let carousel = adw::Carousel::builder().vexpand(true).hexpand(true).allow_scroll_wheel(true).build();
     for u in &urls {
-        carousel.append(&zoomable(u));
+        carousel.append(&zoomable(u, carousel.downgrade()));
     }
     let tv = adw::ToolbarView::new();
     tv.add_css_class("viewer");
@@ -366,49 +366,54 @@ async fn local_copy_of(uri: &str) -> Option<PathBuf> {
     Some(target)
 }
 
-fn zoomable(uri: &str) -> gtk::Widget {
+fn zoomable(uri: &str, car: glib::WeakRef<adw::Carousel>) -> gtk::Widget {
     let pic = gtk::Picture::builder().content_fit(gtk::ContentFit::Contain).can_shrink(true).hexpand(true).vexpand(true).build();
     crate::ui::images::load_into(&pic, uri, 2400);
-    let sc = gtk::ScrolledWindow::builder().child(&pic).hexpand(true).vexpand(true).hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::External).build();
-    let scale = Rc::new(std::cell::Cell::new(1.0f64));
+    // (Bars only when zoomed in, by themselves: with "External" this would take a finger's swipe to the next picture.)
+    let sc = gtk::ScrolledWindow::builder().child(&pic).hexpand(true).vexpand(true).build();
+    // Zoom: pinch, or double tap between fit and 2.5×.
+    let zoom = Rc::new(std::cell::Cell::new(1.0f64));
     let apply = {
-        let (sc, pic, scale) = (sc.clone(), pic.clone(), scale.clone());
-        move |s: f64| {
-            let s = s.clamp(1.0, 5.0);
-            scale.set(s);
-            if s <= 1.01 {
+        // (Weak: the gestures on these hold this, and the picture would stay in memory.)
+        let (pic, sc, zoom) = (pic.downgrade(), sc.downgrade(), zoom.clone());
+        Rc::new(move |z: f64, x: f64, y: f64| {
+            let (Some(pic), Some(sc)) = (pic.upgrade(), sc.upgrade()) else { return };
+            let z = z.clamp(1.0, 5.0);
+            let old = zoom.replace(z);
+            // Zoomed in, a finger moves the picture instead of going to the next one.
+            if let Some(c) = car.upgrade() {
+                c.set_interactive(z <= 1.01);
+            }
+            if z <= 1.01 {
                 pic.set_size_request(-1, -1);
-                sc.set_hscrollbar_policy(gtk::PolicyType::External);
-                sc.set_vscrollbar_policy(gtk::PolicyType::External);
             } else {
-                let (w, h) = (sc.width() as f64, sc.height() as f64);
-                pic.set_size_request((w * s) as i32, (h * s) as i32);
-                sc.set_hscrollbar_policy(gtk::PolicyType::Automatic);
-                sc.set_vscrollbar_policy(gtk::PolicyType::Automatic);
+                let (w, h) = (sc.width().max(1), sc.height().max(1));
+                pic.set_size_request((w as f64 * z) as i32, (h as f64 * z) as i32);
+                // The spot at (x, y) stays there.
+                for (adj, at, side) in [(sc.hadjustment(), x, sc.width() as f64), (sc.vadjustment(), y, sc.height() as f64)] {
+                    let value = (adj.value() + at) * z / old - at;
+                    adj.set_upper((side * z).max(side));
+                    adj.set_value(value);
+                }
             }
-        }
+        })
     };
-    let zoom = gtk::GestureZoom::new();
+    let pinch = gtk::GestureZoom::new();
     let start = Rc::new(std::cell::Cell::new(1.0));
-    {
-        let (start, scale) = (start.clone(), scale.clone());
-        zoom.connect_begin(move |_, _| start.set(scale.get()));
-    }
-    {
-        let apply = apply.clone();
-        zoom.connect_scale_changed(move |_, s| apply(start.get() * s));
-    }
-    sc.add_controller(zoom);
+    let (st, z2) = (start.clone(), zoom.clone());
+    pinch.connect_begin(move |_, _| st.set(z2.get()));
+    let a2 = apply.clone();
+    pinch.connect_scale_changed(move |g, s| {
+        let (x, y) = g.bounding_box_center().unwrap_or_default();
+        a2(start.get() * s, x, y);
+    });
+    sc.add_controller(pinch);
     let dbl = gtk::GestureClick::new();
-    {
-        let scale = scale.clone();
-        dbl.connect_pressed(move |_, n, _, _| {
-            if n == 2 {
-                apply(if scale.get() > 1.0 { 1.0 } else { 2.5 });
-            }
-        });
-    }
+    dbl.connect_pressed(move |_, n, x, y| {
+        if n == 2 {
+            apply(if zoom.get() > 1.01 { 1.0 } else { 2.5 }, x, y);
+        }
+    });
     sc.add_controller(dbl);
-    let _ = gdk::Display::default();
     sc.upcast()
 }

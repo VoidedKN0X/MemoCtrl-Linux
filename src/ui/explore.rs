@@ -178,20 +178,8 @@ pub fn view(win: &Window) -> gtk::Widget {
         });
     }
     // Pull down at the top to load it again.
-    let drag = gtk::GestureDrag::new();
-    {
-        let (sc, l) = (scroller.clone(), load_fn.clone());
-        let at_top = Rc::new(Cell::new(false));
-        let (a2, sc2) = (at_top.clone(), sc.clone());
-        drag.connect_drag_begin(move |_, _, _| a2.set(sc2.vadjustment().value() <= 0.5));
-        drag.connect_drag_end(move |_, _, dy| {
-            if at_top.get() && dy > 140.0 && sc.vadjustment().value() <= 0.5 {
-                l(true);
-            }
-        });
-    }
-    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
-    scroller.add_controller(drag);
+    let l = load_fn.clone();
+    crate::ui::memos::on_pull(&scroller, move || l(true));
     load_fn(true);
     stack.upcast()
 }

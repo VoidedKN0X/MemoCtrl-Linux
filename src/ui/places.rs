@@ -219,7 +219,15 @@ pub fn page(win: &Window) -> adw::NavigationPage {
         let (m1, s2) = (map.clone(), start.clone());
         drag.connect_drag_begin(move |_, _, _| s2.set((m1.cx.get(), m1.cy.get())));
         let (map, area2) = (map.clone(), area.clone());
-        drag.connect_drag_update(move |_, dx, dy| {
+        drag.connect_drag_update(move |g, dx, dy| {
+            // (A finger from there goes back; a mouse can't.)
+            if g.device().is_some_and(|d| d.source() == gtk::gdk::InputSource::Touchscreen) && crate::ui::aside::from_edge(g) {
+                return;
+            }
+            // (To the right only, which the page would take. Else a second finger that comes later could no longer zoom.)
+            if dx > 0.0 {
+                crate::ui::aside::any(g, dx, dy);
+            }
             let world = TILE * 2f64.powf(map.zoom.get());
             let (sx, sy) = start.get();
             let nx = sx - dx / world;
