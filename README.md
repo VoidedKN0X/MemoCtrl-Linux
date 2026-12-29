@@ -74,7 +74,7 @@ Everything MemoCtrl for Android does, on a Linux phone:
 - **Sign in with your password** (MemoCtrl makes its own access token and never keeps the password;
   it's revoked when you sign out) or an access token; plain HTTP only after a warning
 - **Several servers and accounts**, switch with a tap
-- **The Ctrl Tonal look** of MemoCtrl 0.15 for Android: every screen in deep tones of one colour
+- **The Ctrl Tonal look** of MemoCtrl for Android: every screen in deep tones of one colour
   (soft light ones in light mode), solid rounded cards, the floating tab bar that blurs what scrolls under it, the memo count in a
   glowing ring on the Tags tab, system fonts only; follow the system, light, dark or pure black;
   **Colour from wallpaper** (on by default) takes the tones from the phone's accent colour instead
