@@ -4,6 +4,18 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.30 (2026-12-29)
+
+"Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
+
+**Fixed:** with a keyboard, Enter on the PIN page always gives the PIN. Before, it could press a number button instead.
+
+**Fixed:** with large text, page titles and headings go over two lines, and long place names on a memo are shown whole or end in "…".
+
+Without a server, the page for saved views now says that it needs one. The calendar writes the date in German the German way, and the privacy text names every server the app talks to.
+
+Checked on a PC with the phone's system: "Forgot PIN?" with a wrong and a closed question, with a fingerprint during the question, and with two taps at once (nothing was deleted each time), and confirmed (the memos on the phone and their keys were gone, and the app started new). On a Fairphone 6: updated over 1.0.29 with an app PIN, and "Forgot PIN?" refused and confirmed with a stand-in for the phone's question. Not tried: the phone's own password question with a real password, and a real finger on the screen.
+
 ## v1.0.29 (2026-12-29)
 
 Pulling the list down with a finger now syncs, on Memos and in Explore; before, it did nothing. A page or list also scrolls when you start on a tag, a link or the text of a memo, and scrolling no longer opens the tag or link under your finger. In the picture viewer a finger goes to the next picture, a double tap zooms in on that spot, and a zoomed picture can be moved. A drag to the right on the map of your memos stays on the map; from the left edge you still go back. Tested with a real touch on a PC with the phone's system and a stand-in for the server. On a Fairphone 6 the viewer, the map, the lists and the update from 1.0.28 with PIN unlock and a restart were checked, with a mouse pointer instead of a finger.

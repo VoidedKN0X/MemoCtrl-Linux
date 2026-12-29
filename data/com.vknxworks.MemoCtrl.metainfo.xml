@@ -59,6 +59,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.30" date="2026-12-29">
+      <description>
+        <p>"Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.</p>
+        <p>With a keyboard, Enter on the PIN page always gives the PIN. Before, it could press a number button instead.</p>
+        <p>With large text, page titles and headings go over two lines, and long place names on a memo are shown whole or end in "…".</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.30</url>
+    </release>
     <release version="1.0.29" date="2026-12-29">
       <description>
         <p>Pulling the list down with a finger now syncs, on Memos and in Explore; before, it did nothing. A page or list also scrolls when you start on a tag, a link or the text of a memo, and scrolling no longer opens the tag or link under your finger. In the picture viewer a finger goes to the next picture, a double tap zooms in on that spot, and a zoomed picture can be moved. A drag to the right on the map of your memos stays on the map; from the left edge you still go back. Tested with a real touch on a PC with the phone's system and a stand-in for the server. On a Fairphone 6 the viewer, the map, the lists and the update from 1.0.28 with PIN unlock and a restart were checked, with a mouse pointer instead of a finger.</p>
