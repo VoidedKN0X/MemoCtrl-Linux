@@ -33,7 +33,7 @@ fn month_title(y: i64, m: i64) -> String {
 
 fn long_date(day: i64) -> String {
     let (y, m, d) = ymd(day);
-    gtk::glib::DateTime::from_local(y as i32, m as i32, d as i32, 12, 0, 0.0).ok().map(|x| crate::i18n::format_date(&x, "%A %e %B %Y")).map(|s| s.to_string().split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
+    gtk::glib::DateTime::from_local(y as i32, m as i32, d as i32, 12, 0, 0.0).ok().map(|x| crate::i18n::format_date(&x, if crate::i18n::lang() == "de" { "%A, %e. %B %Y" } else { "%A %e %B %Y" })).map(|s| s.to_string().split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
 }
 
 pub fn page(win: &Window) -> adw::NavigationPage {

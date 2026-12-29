@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 pub fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
@@ -188,6 +188,21 @@ fn prefix_of_width(text: &str, max: usize) -> &str {
     text
 }
 
+/// The first line of [text] as it reads, without its marks ("## Weekend" is "Weekend"), up to [max] characters.
+pub fn first_words(text: &str, max: usize) -> Option<String> {
+    let mut out = String::new();
+    for ev in Parser::new_ext(text, options()) {
+        match ev {
+            Event::Text(s) | Event::Code(s) | Event::Html(s) | Event::InlineHtml(s) | Event::InlineMath(s) | Event::DisplayMath(s) => out.push_str(&s),
+            Event::End(TagEnd::TableCell) => out.push(' '),
+            Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::CodeBlock | TagEnd::TableHead | TagEnd::TableRow | TagEnd::HtmlBlock) if !out.trim().is_empty() => break,
+            _ => {}
+        }
+    }
+    let line = out.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.chars().take(max).collect())
+}
+
 /// A preview of [text] limited to [max] display-width units, and whether anything was left out.
 /// Full-width (CJK) characters count twice. Code blocks, pictures, tables and headings are kept whole
 /// or left out; paragraphs, lists and quotes are cut.
@@ -364,6 +379,18 @@ mod tests {
         assert_eq!(toggled_task_text(s, true, 2..5).unwrap(), "- [x] one\n- [x] two");
         assert!(has_tasks(s));
         assert!(!has_tasks("no tasks"));
+    }
+    #[test]
+    fn first_words_without_marks() {
+        let w = |s: &str| first_words(s, 80);
+        assert_eq!(w("## Weekend groceries\n- [x] Bread").as_deref(), Some("Weekend groceries"));
+        assert_eq!(w("\n- [ ] Buy **milk** and `tea`\n- [ ] Eggs").as_deref(), Some("Buy milk and tea"));
+        assert_eq!(w("See [the list](https://example.com) #home\nmore").as_deref(), Some("See the list #home"));
+        assert_eq!(w("![](a.png)\n\nBelow the picture").as_deref(), Some("Below the picture"));
+        assert_eq!(w("```\nlet a = 1;\n```").as_deref(), Some("let a = 1;"));
+        assert_eq!(w("a < b & c").as_deref(), Some("a < b & c"));
+        assert_eq!(first_words("abcdef", 3).as_deref(), Some("abc"));
+        assert_eq!(w("  \n***\n"), None);
     }
     #[test]
     fn preview() {

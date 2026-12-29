@@ -121,16 +121,16 @@ fn build(win: &Window, col: &gtk::Box) {
     let head = hbox(16);
     head.set_margin_start(8);
     head.set_margin_bottom(8);
-    head.append(&gtk::Label::builder().label(crate::ui::home::initials(&acc.title())).css_classes(["avatar-tile"]).build());
+    head.append(&gtk::Label::builder().label(crate::ui::home::initials(&acc.title())).css_classes(["avatar-tile"]).valign(gtk::Align::Center).build());
     let info = vbox(4);
     info.set_valign(gtk::Align::Center);
     let tl = label(&acc.title(), &["title-2"]);
     tl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    tl.set_wrap(false);
+    tl.set_lines(2);
     info.append(&tl);
     let sub = label(if acc.is_local() { t("No server · memos stay on this phone") } else { &acc.host }, &["mono", "dim-label"]);
     sub.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    sub.set_wrap(false);
+    sub.set_lines(3);
     info.append(&sub);
     if !acc.is_local() {
         let mut meta = vec![];

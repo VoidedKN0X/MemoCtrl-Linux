@@ -57,6 +57,7 @@ pub fn group(title: Option<&str>, footer: Option<&str>) -> adw::PreferencesGroup
     if let Some(t) = title {
         // CtrlLabel: the system monospace font, small, in the muted tone (MemoCtrl keeps its case).
         g.set_title(&glib::markup_escape_text(t));
+        wrap_title(g.upcast_ref());
     }
     g.add_css_class("ctrl-group");
     if let Some(f) = footer {
@@ -67,6 +68,23 @@ pub fn group(title: Option<&str>, footer: Option<&str>) -> adw::PreferencesGroup
         g.add(&l);
     }
     g
+}
+
+/// A long heading goes over two lines (GTK's own cuts it off with "…").
+fn wrap_title(w: &gtk::Widget) {
+    let mut c = w.first_child();
+    while let Some(ch) = c {
+        match ch.downcast_ref::<gtk::Label>() {
+            Some(l) if l.has_css_class("heading") => {
+                l.set_ellipsize(gtk::pango::EllipsizeMode::None);
+                l.set_wrap(true);
+                l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            }
+            Some(_) => {}
+            None => wrap_title(&ch),
+        }
+        c = ch.next_sibling();
+    }
 }
 
 /// A row's icon in its small rounded tile (GroupRow: 36dp, 12dp corners, the raised tone).
@@ -203,7 +221,8 @@ impl BackBar {
             None => back.set_action_name(Some("navigation.pop")),
         }
         hb.pack_start(&back);
-        let tl = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
+        // (Two lines when it doesn't fit on one, in large text.)
+        let tl = gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
         hb.pack_start(&tl);
         let me = BackBar { hb, back, title: tl };
         me.set_title(title);

@@ -272,7 +272,12 @@ pub async fn ensure_local_file(r: &ResourceEntity) -> Option<PathBuf> {
 /// Where a memo was written. Tapping opens it in a map app (or OpenStreetMap in the browser).
 pub fn location_row(loc: &Location, on_click: Option<Rc<dyn Fn()>>) -> gtk::Widget {
     let b = gtk::Button::builder().css_classes(["flat"]).halign(gtk::Align::Start).build();
-    let c = adw::ButtonContent::builder().icon_name("mark-location-symbolic").label(loc.display_text()).css_classes(["accent-text"]).build();
+    // (A whole address goes over several lines: on one it made the page, and every tab with it, wider than the window.)
+    let c = hbox(6);
+    c.add_css_class("accent-text");
+    c.append(&gtk::Image::from_icon_name("mark-location-symbolic"));
+    let place = gtk::Label::builder().label(loc.display_text()).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar);
+    c.append(&place.natural_wrap_mode(gtk::NaturalWrapMode::None).lines(3).ellipsize(gtk::pango::EllipsizeMode::End).build());
     b.set_child(Some(&c));
     b.set_tooltip_text(Some(t("Location")));
     let l = loc.clone();

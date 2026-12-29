@@ -68,7 +68,8 @@ Everything MemoCtrl for Android does, on a Linux phone:
 - **App lock** with its own PIN (at least 6 digits, PBKDF2 with 600,000 rounds, waits after wrong
   tries) and optional fingerprint unlock (fprintd); your server login stays encrypted with the PIN
   while MemoCtrl is locked; lock again right away, after 1, 5 or 15 minutes or 1 hour away, or only
-  when the app restarts; "Forgot PIN?" signs out everywhere and starts over
+  when the app restarts; "Forgot PIN?" asks for your phone's password, then signs out everywhere
+  and starts over
 - **Client certificates** (mutual TLS, a .p12/.pfx or PEM file) for servers behind a proxy that asks
   for one
 - **Sign in with your password** (MemoCtrl makes its own access token and never keeps the password;
@@ -204,8 +205,7 @@ Memos project.
 
 Not possible on Phosh: **Hide in screenshots** and **Hide in recent apps** (apps can't hide
 themselves from screenshots or the app switcher there; the settings are still kept in settings
-files), hiding other apps' floating windows over the lock and sign-in screens, confirming "Forgot
-PIN?" with the phone's screen lock (no such prompt for apps), Android's local-network permission
+files), hiding other apps' floating windows over the lock and sign-in screens, Android's local-network permission
 and notification permission (Linux has neither), and the Android Keystore (the login lives in the
 keyring instead). **Android's share sheet** doesn't exist: Share opens the "Open with" app chooser
 with the memo's text as a file, and Share link copies the link. **The camera writing straight into

@@ -183,7 +183,14 @@ fn item(cx: &mut Ctx, ordered: bool, n: u64) -> gtk::Widget {
                 cb.set_sensitive(false);
             }
         }
-        marker = cb.upcast();
+        // In the middle of the first line, whatever the text size: as high as a line, the box in its centre.
+        let line = gtk::Box::builder().valign(gtk::Align::Start).build();
+        cb.set_valign(gtk::Align::Center);
+        cb.set_vexpand(true);
+        let strut = label("", &["md-p"]);
+        line.append(&cb);
+        line.append(&strut);
+        marker = line.upcast();
     } else if let Some(m) = marker.downcast_ref::<gtk::Label>() {
         m.set_valign(gtk::Align::Start);
         m.set_xalign(1.0);

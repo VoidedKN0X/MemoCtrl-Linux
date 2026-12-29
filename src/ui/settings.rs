@@ -89,7 +89,7 @@ fn build(win: &Window, col: &gtk::Box) {
     }));
     col.append(&g);
 
-    let g = group(Some(t("Privacy and security")), Some(t("MemoCtrl has no analytics or tracking. It only talks to your own Memos server.")));
+    let g = group(Some(t("Privacy and security")), Some(t("MemoCtrl has no analytics or tracking. It only talks to your own Memos server, and, only when you turn them on, to OpenStreetMap for the map and to other websites for their pictures.")));
     let w = win.clone();
     let sw = switch_row(t("App lock"), Some(t("Ask for an app PIN (and optionally your fingerprint) when opening MemoCtrl. While locked, your server login stays encrypted with the PIN, and the recent-apps screen hides your memos.")), Some("system-lock-screen-symbolic"), lock::enabled(), move |on| {
         if on == lock::enabled() {

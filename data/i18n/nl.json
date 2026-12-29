@@ -185,7 +185,7 @@
 "Memo not found": "Memo niet gevonden",
 "MemoCtrl always syncs when you open it. Background sync also runs now and then while it's closed (it keeps running in the background and starts when you log in). It doesn't run while MemoCtrl is locked with the app lock.": "MemoCtrl synchroniseert altijd als je het opent. Synchroniseren op de achtergrond gebeurt ook af en toe terwijl het gesloten is (het blijft op de achtergrond draaien en start als je je aanmeldt). Het gebeurt niet zolang MemoCtrl met de app-vergrendeling vergrendeld is.",
 "MemoCtrl couldn't connect to this server over HTTPS. It can try plain HTTP instead, but then your password or access token and your memos are sent unencrypted and anyone on the network can read them. Only do this on a network you trust.": "MemoCtrl kon geen verbinding maken met deze server via HTTPS. De app kan gewone HTTP proberen, maar dan worden je wachtwoord of toegangstoken en je memo's onversleuteld verstuurd en kan iedereen op het netwerk ze lezen. Doe dit alleen op een netwerk dat je vertrouwt.",
-"MemoCtrl has no analytics or tracking. It only talks to your own Memos server.": "MemoCtrl heeft geen analytics of tracking. De app praat alleen met je eigen Memos-server.",
+"MemoCtrl has no analytics or tracking. It only talks to your own Memos server, and, only when you turn them on, to OpenStreetMap for the map and to other websites for their pictures.": "MemoCtrl heeft geen analytics of tracking. De app praat alleen met je eigen Memos-server, en, alleen als je ze aanzet, met OpenStreetMap voor de kaart en met andere websites voor hun afbeeldingen.",
 "MemoCtrl is free and open source. Sponsor development on GitHub": "MemoCtrl is gratis en open source. Sponsor de ontwikkeling op GitHub",
 "MemoCtrl on {maker} {model}": "MemoCtrl op {maker} {model}",
 "MemoCtrl won't send it anymore. It stays in the file you picked it from.": "MemoCtrl stuurt het niet meer mee. Het blijft in het bestand waaruit je het koos.",
@@ -529,5 +529,10 @@
 "Changed on another device too. That text is now a second memo.": "Ook op een ander apparaat gewijzigd. Die tekst is nu een tweede memo.",
 "Touch the fingerprint sensor": "Raak de vingerafdruksensor aan",
 "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Er is een vingerafdruk toegevoegd of verwijderd. Ontgrendel met je pincode en zet ontgrendelen met vingerafdruk daarna opnieuw aan.",
-"This couldn't be saved. Is this phone's storage full?": "Dit kon niet worden opgeslagen. Is de opslag van deze telefoon vol?"
+"This couldn't be saved. Is this phone's storage full?": "Dit kon niet worden opgeslagen. Is de opslag van deze telefoon vol?",
+"You'll confirm with your phone's password first.": "Je bevestigt eerst met het wachtwoord van je telefoon.",
+"Confirm with your phone's password": "Bevestig met het wachtwoord van je telefoon",
+"Couldn't confirm it's you. Nothing was deleted.": "Kon niet bevestigen dat jij het bent. Er is niets verwijderd.",
+"Saved views need a server": "Voor bewaarde weergaven is een server nodig",
+"They are kept on a Memos server. The memos you're looking at are only on this phone.": "Ze staan op een Memos-server. De memo’s die je nu ziet staan alleen op deze telefoon."
 }

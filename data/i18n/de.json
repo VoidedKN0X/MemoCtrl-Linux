@@ -185,7 +185,7 @@
 "Memo not found": "Memo nicht gefunden",
 "MemoCtrl always syncs when you open it. Background sync also runs now and then while it's closed (it keeps running in the background and starts when you log in). It doesn't run while MemoCtrl is locked with the app lock.": "MemoCtrl synchronisiert immer, wenn du es öffnest. Die Hintergrund-Synchronisierung läuft auch ab und zu, wenn es geschlossen ist (es läuft im Hintergrund weiter und startet bei der Anmeldung). Sie läuft nicht, solange MemoCtrl mit der App-Sperre gesperrt ist.",
 "MemoCtrl couldn't connect to this server over HTTPS. It can try plain HTTP instead, but then your password or access token and your memos are sent unencrypted and anyone on the network can read them. Only do this on a network you trust.": "MemoCtrl konnte sich nicht per HTTPS mit diesem Server verbinden. Es kann einfaches HTTP versuchen, dann werden dein Passwort oder Zugriffstoken und deine Memos aber unverschlüsselt gesendet und jeder im Netzwerk kann sie lesen. Tu das nur in einem Netzwerk, dem du vertraust.",
-"MemoCtrl has no analytics or tracking. It only talks to your own Memos server.": "MemoCtrl hat keine Analysen und kein Tracking. Die App spricht nur mit deinem eigenen Memos-Server.",
+"MemoCtrl has no analytics or tracking. It only talks to your own Memos server, and, only when you turn them on, to OpenStreetMap for the map and to other websites for their pictures.": "MemoCtrl hat keine Analysen und kein Tracking. Die App spricht nur mit deinem eigenen Memos-Server und, nur wenn du sie einschaltest, mit OpenStreetMap für die Karte und mit anderen Websites für deren Bilder.",
 "MemoCtrl is free and open source. Sponsor development on GitHub": "MemoCtrl ist kostenlos und Open Source. Unterstütze die Entwicklung auf GitHub",
 "MemoCtrl on {maker} {model}": "MemoCtrl auf {maker} {model}",
 "MemoCtrl won't send it anymore. It stays in the file you picked it from.": "MemoCtrl sendet es nicht mehr mit. Es bleibt in der Datei, aus der du es gewählt hast.",
@@ -529,5 +529,10 @@
 "Changed on another device too. That text is now a second memo.": "Auch auf einem anderen Gerät geändert. Dieser Text ist jetzt ein zweites Memo.",
 "Touch the fingerprint sensor": "Berühre den Fingerabdrucksensor",
 "A fingerprint was added or removed. Unlock with your PIN, then turn fingerprint unlock on again.": "Ein Fingerabdruck wurde hinzugefügt oder entfernt. Entsperre mit deiner PIN und aktiviere das Entsperren per Fingerabdruck dann erneut.",
-"This couldn't be saved. Is this phone's storage full?": "Das konnte nicht gespeichert werden. Ist der Speicher dieses Telefons voll?"
+"This couldn't be saved. Is this phone's storage full?": "Das konnte nicht gespeichert werden. Ist der Speicher dieses Telefons voll?",
+"You'll confirm with your phone's password first.": "Du bestätigst zuerst mit dem Passwort deines Telefons.",
+"Confirm with your phone's password": "Bestätige mit dem Passwort deines Telefons",
+"Couldn't confirm it's you. Nothing was deleted.": "Konnte nicht bestätigen, dass du es bist. Es wurde nichts gelöscht.",
+"Saved views need a server": "Gespeicherte Ansichten brauchen einen Server",
+"They are kept on a Memos server. The memos you're looking at are only on this phone.": "Sie liegen auf einem Memos-Server. Die Memos, die du gerade siehst, sind nur auf diesem Smartphone."
 }

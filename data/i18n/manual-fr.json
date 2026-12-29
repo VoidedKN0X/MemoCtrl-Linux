@@ -1,4 +1,5 @@
 {
+ "MemoCtrl has no analytics or tracking. It only talks to your own Memos server, and, only when you turn them on, to OpenStreetMap for the map and to other websites for their pictures.": "MemoCtrl n'a ni statistiques ni pistage. Il ne communique qu'avec votre propre serveur Memos et, seulement si vous les activez, avec OpenStreetMap pour la carte et avec d'autres sites web pour leurs images.",
  "Can't show this picture": "Impossible d'afficher cette image",
 "Touch the fingerprint sensor": "Touchez le capteur d'empreintes",
 "The server sent this change on to another address ({host}), so it wasn't carried out. Check the server address in MemoCtrl.": "Le serveur a renvoyé cette modification vers une autre adresse ({host}), elle n'a donc pas été effectuée. Vérifiez l'adresse du serveur dans MemoCtrl.",
@@ -49,5 +50,10 @@
 "Nothing was deleted or signed out. Is this phone's storage full?": "Rien n'a été supprimé ni déconnecté. Le stockage de ce téléphone est-il plein ?",
 "Changed on another device too. That text is now a second memo.": "Modifié aussi sur un autre appareil. Ce texte est maintenant un second mémo.",
 "This couldn't be saved. Is this phone's storage full?": "Impossible d'enregistrer. Le stockage de ce téléphone est-il plein ?",
-"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Il n’est pas certain que le nouveau code PIN soit enregistré. Saisissez-le à nouveau. En attendant, l’un ou l’autre code peut ouvrir l’app."
+"It isn't clear whether the new PIN was saved. Enter it again. Until that works, either PIN may open the app.": "Il n’est pas certain que le nouveau code PIN soit enregistré. Saisissez-le à nouveau. En attendant, l’un ou l’autre code peut ouvrir l’app.",
+ "You'll confirm with your phone's password first.": "Vous confirmerez d'abord avec le mot de passe de votre téléphone.",
+ "Confirm with your phone's password": "Confirmez avec le mot de passe de votre téléphone",
+ "Couldn't confirm it's you. Nothing was deleted.": "Impossible de confirmer que c'est vous. Rien n'a été supprimé.",
+"Saved views need a server": "Les vues enregistrées nécessitent un serveur",
+"They are kept on a Memos server. The memos you're looking at are only on this phone.": "Elles sont conservées sur un serveur Memos. Les mémos que vous voyez sont uniquement sur ce téléphone."
 }

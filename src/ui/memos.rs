@@ -302,7 +302,7 @@ pub fn memo_actions(win: &Window, anchor: &impl IsA<gtk::Widget>, memo: &MemoEnt
         let (r, i) = (r.clone(), i.clone());
         confirm(w.widget(), t("Delete this memo?"), t("It's removed from your server too. This can't be undone."), t("Delete"), true, move || r.delete_memo(&i));
     }));
-    let title = memo.content.lines().find(|l| !l.trim().is_empty()).map(|l| l.trim().chars().take(80).collect::<String>()).unwrap_or_else(|| t("Memo").into());
+    let title = crate::data::markdown::first_words(&memo.content, 80).unwrap_or_else(|| t("Memo").into());
     let _ = anchor;
     action_sheet(win.widget(), &title, Some(&relative_time(memo.date)), actions);
 }

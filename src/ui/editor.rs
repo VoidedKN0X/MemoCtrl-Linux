@@ -451,7 +451,7 @@ pub fn open(win: &Window, start: Start) {
     // A plain row, not a header bar: a header bar keeps its (empty) middle centred, which left the
     // title only half the width ("Nouveau m…" beside Publier). The title takes all the room left.
     let close = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Close")).css_classes(["square-button"]).valign(gtk::Align::Center).build();
-    let title_label = gtk::Label::builder().label(if is_edit { t("Edit memo") } else { t("New memo") }).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
+    let title_label = gtk::Label::builder().label(if is_edit { t("Edit memo") } else { t("New memo") }).xalign(0.0).hexpand(true).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     header.add_css_class("editor-bar");
     header.append(&close);
