@@ -4,6 +4,10 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.29 (2026-12-29)
+
+Pulling the list down with a finger now syncs, on Memos and in Explore; before, it did nothing. A page or list also scrolls when you start on a tag, a link or the text of a memo, and scrolling no longer opens the tag or link under your finger. In the picture viewer a finger goes to the next picture, a double tap zooms in on that spot, and a zoomed picture can be moved. A drag to the right on the map of your memos stays on the map; from the left edge you still go back. Tested with a real touch on a PC with the phone's system and a stand-in for the server. On a Fairphone 6 the viewer, the map, the lists and the update from 1.0.28 with PIN unlock and a restart were checked, with a mouse pointer instead of a finger.
+
 ## v1.0.28 (2026-12-29)
 
 A memo that is changed, for example by ticking a box, no longer leaves its old card in memory (24 changes: 5 MB before in a test on a PC, now 0.2). A long memo scrolls along while you type, and in a low window (the phone on its side, with the keyboard open) the search field stands at the top, empty pages scroll, and the field you type in comes back into sight when you turn the phone. Long notices wrap instead of being cut off. Tested on a PC with the phone's system and a stand-in for the server, at normal and double text size; ticking boxes, a memo's menu, a long memo, and the update from 1.0.27 with an app PIN and a restart were also checked on a Fairphone 6.
