@@ -61,6 +61,8 @@ pub fn tab_header(win: &Window, title: &str, extra: Option<gtk::Widget>) -> (adw
         h.pack_end(&e);
     }
     let l = gtk::Label::builder().label(title).css_classes(["tab-title"]).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    // (With the keyboard open on a phone on its side the search field stands at the top.)
+    crate::ui::room::only_with(win.widget(), &l);
     (h, l.upcast())
 }
 
