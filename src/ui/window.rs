@@ -52,7 +52,7 @@ impl Window {
         let nav = adw::NavigationView::new();
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&nav));
-        let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(140).build();
+        let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(120).build();
         crate::ui::cover::install(&win, &toasts);
         rt::watch_touch(&win);
         // No text field takes the focus by itself (that pops up the phone's keyboard when a page
@@ -80,6 +80,7 @@ impl Window {
         }
         // Typing in a question goes on when the window gets lower or is turned (calm.rs).
         crate::ui::calm::dialogs(&win);
+        crate::ui::inview::pages(&win);
         // Closed screens are freed (release.rs).
         crate::ui::release::watch(&win, &nav);
         win.connect_close_request(|w| {
@@ -459,7 +460,7 @@ fn message(t: &str) -> adw::Toast {
     // Fewer characters a line when the text is large, or the message is measured wider than the screen,
     // too low for its lines, and the first and last line are cut off. (The picture viewer is narrower than the page.)
     let chars = (26.0 * 98304.0 / gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64) as i32;
-    let label = gtk::Label::builder().label(t).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(chars).justify(gtk::Justification::Center).build();
+    let label = gtk::Label::builder().label(t).wrap(t.chars().count() as i32 > chars).wrap_mode(gtk::pango::WrapMode::WordChar).max_width_chars(chars).justify(gtk::Justification::Center).build();
     toast.set_custom_title(Some(&label));
     toast.set_timeout(4);
     toast

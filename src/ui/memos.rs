@@ -485,7 +485,10 @@ impl MemoList {
     }
 
     fn render(&self) {
-        clear(&self.list);
+        // (Not `clear`: cards that haven't changed are put back; only those that really go are freed.)
+        while let Some(c) = self.list.first_child() {
+            self.list.remove(&c);
+        }
         let memos = self.memos.borrow();
         let mut old = std::mem::take(&mut *self.cards.borrow_mut());
         let mut fresh = HashMap::new();
@@ -493,10 +496,18 @@ impl MemoList {
             let sig = signature(m);
             let card = match old.remove(&m.identifier) {
                 Some((s, w)) if s == sig => w,
-                _ => memo_card(&self.win, m),
+                gone => {
+                    if let Some((_, w)) = gone {
+                        crate::ui::release::removed(&w);
+                    }
+                    memo_card(&self.win, m)
+                }
             };
             self.list.append(&card);
             fresh.insert(m.identifier.clone(), (sig, card));
+        }
+        for (_, card) in old.values() {
+            crate::ui::release::removed(card);
         }
         *self.cards.borrow_mut() = fresh;
     }

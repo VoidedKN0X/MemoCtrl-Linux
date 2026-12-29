@@ -339,6 +339,7 @@ fn link_picker(win: &Window, exclude: Vec<String>, on: impl Fn(String) + 'static
         move |q: &str| {
             while let Some(c) = list.first_child() {
                 list.remove(&c);
+                crate::ui::release::removed(&c);
             }
             let q = q.trim().to_lowercase();
             let shown: Vec<_> = all.iter().filter(|m| q.is_empty() || m.content.to_lowercase().contains(&q)).take(50).collect();
