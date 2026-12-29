@@ -566,6 +566,8 @@ pub fn open(win: &Window, start: Start) {
     let bottom = vbox(0);
     bottom.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     bottom.append(&fmt_scroll);
+    // (With the keyboard open on its side the two rows would leave no line to write in.)
+    crate::ui::room::only_with(win.widget(), &fmt_scroll);
     bottom.append(&strip);
     tv.add_bottom_bar(&bottom);
     tv.set_reveal_bottom_bars(true);

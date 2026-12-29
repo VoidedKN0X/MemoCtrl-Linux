@@ -52,7 +52,7 @@ impl Window {
         let nav = adw::NavigationView::new();
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&nav));
-        let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(294).build();
+        let win = adw::ApplicationWindow::builder().application(app).title("MemoCtrl").default_width(400).default_height(800).width_request(360).height_request(140).build();
         crate::ui::cover::install(&win, &toasts);
         rt::watch_touch(&win);
         // No text field takes the focus by itself (that pops up the phone's keyboard when a page
@@ -73,11 +73,13 @@ impl Window {
             });
             win.add_controller(keys);
             win.connect_focus_widget_notify(move |w| {
-                if !touched.get() && gtk::prelude::GtkWindowExt::focus(w).is_some_and(|f| f.is::<gtk::Text>()) {
+                if !touched.get() && w.visible_dialog().is_none() && gtk::prelude::GtkWindowExt::focus(w).is_some_and(|f| f.is::<gtk::Text>()) {
                     gtk::prelude::GtkWindowExt::set_focus(w, None::<&gtk::Widget>);
                 }
             });
         }
+        // Typing in a question goes on when the window gets lower or is turned (calm.rs).
+        crate::ui::calm::dialogs(&win);
         // Closed screens are freed (release.rs).
         crate::ui::release::watch(&win, &nav);
         win.connect_close_request(|w| {

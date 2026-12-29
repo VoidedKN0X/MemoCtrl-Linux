@@ -24,10 +24,10 @@ pub fn view(win: &Window) -> gtk::Widget {
     stack.set_vexpand(true);
     let hint = message_view("system-search-symbolic", t("Search your memos"), "", None);
     hint.set_margin_bottom(64);
-    stack.add_named(&hint, Some("hint"));
+    stack.add_named(&low(&hint), Some("hint"));
     let nothing = message_view("system-search-symbolic", t("Nothing found"), "", None);
     nothing.set_margin_bottom(64);
-    stack.add_named(&nothing, Some("nothing"));
+    stack.add_named(&low(&nothing), Some("nothing"));
     let list = MemoList::new(win, 94);
     let results = vbox(0);
     results.append(&list.scroller);

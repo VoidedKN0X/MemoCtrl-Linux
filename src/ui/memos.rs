@@ -515,6 +515,7 @@ pub fn fab(win: &Window, scroller: &gtk::ScrolledWindow, text: Option<String>, a
     if !above_tabs {
         b.add_css_class("no-tabs");
     }
+    crate::ui::room::bar(win.widget(), &b);
     let w = win.clone();
     b.connect_clicked(move |_| crate::ui::editor::open(&w, crate::ui::editor::Start::New(text.clone())));
     let c = content.clone();
@@ -533,14 +534,16 @@ pub fn timeline(win: &Window, tag: Option<String>, above_tabs: bool) -> gtk::Wid
     stack.add_named(&list.scroller, Some("list"));
     stack.add_named(&loading_view(), Some("loading"));
     let empty_page = if tag.is_none() {
-        message_view("document-edit-symbolic", t("No memos yet"), t("Capture a thought, a link or a to-do. It syncs to your Memos server."), None)
+        let local = accounts::active().is_some_and(|s| s.repo.is_local());
+        message_view("document-edit-symbolic", t("No memos yet"), if local { t("Capture a thought, a link or a to-do. It stays on this phone.") } else { t("Capture a thought, a link or a to-do. It syncs to your Memos server.") }, None)
     } else {
         message_view("document-edit-symbolic", t("No memos with this tag"), t("Memos you write with this tag show up here."), None)
     };
     if above_tabs {
-        empty_page.set_margin_bottom(64);
+        // (The tab bar and the "New memo" button above it, as under the list.)
+        empty_page.set_margin_bottom(154);
     }
-    stack.add_named(&empty_page, Some("empty"));
+    stack.add_named(&low(&empty_page), Some("empty"));
     stack.set_visible_child_name("loading");
     overlay.set_child(Some(&stack));
     overlay.add_overlay(&fab(win, &list.scroller, tag.as_ref().map(|t| format!("#{t} ")), above_tabs));

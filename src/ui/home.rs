@@ -120,6 +120,7 @@ fn tab_bar(stack: &adw::ViewStack, tabs: &[(&'static str, &'static str, &'static
 
 pub fn page(win: &Window) -> adw::NavigationPage {
     let stack = adw::ViewStack::new();
+    stack.set_vhomogeneous(false);
     let local = accounts::active().map(|s| s.account.is_local()).unwrap_or(false);
     let mut tabs: Vec<(&str, &str, &str)> = vec![("memos", t("Memos"), "view-grid-symbolic"), ("tags", t("Tags"), "memoctrl-tag-symbolic")];
     // Explore needs a server: a local-only account doesn't get the tab.
@@ -155,6 +156,7 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     let overlay = gtk::Overlay::new();
     overlay.set_child(Some(&stack));
     overlay.add_overlay(&bar);
+    crate::ui::room::bar(win.widget(), &bar);
     // MEMOCTRL_TEST_FRAMES=12 (test instances): after 12 s, scrolls the visible tab for 4 s and prints
     // the frame times (with or without blur: CTRL_BLUR=0).
     #[cfg(feature = "testhooks")]

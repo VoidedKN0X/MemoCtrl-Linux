@@ -351,6 +351,16 @@ pub fn auto_respond(d: &adw::AlertDialog) {
     });
 }
 
+/// A page as tall as it likes, where there may be less height than that: it scrolls then. (By itself it would make the window
+/// higher than the screen, also while another page of the stack is shown.)
+pub fn low(page: &adw::StatusPage) -> gtk::ScrolledWindow {
+    // (Its own scrolled window would shrink to a strip in this one.)
+    if let Some(own) = page.first_child().and_downcast::<gtk::ScrolledWindow>() {
+        own.set_vscrollbar_policy(gtk::PolicyType::Never);
+    }
+    gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(page).build()
+}
+
 // ---------- MemoCtrl additions ----------
 
 /// A big message in the middle of a page (MessageView in Loaders.kt), with an optional button.
