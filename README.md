@@ -127,7 +127,7 @@ the release notes, and check where it was built with the [GitHub CLI](https://cl
 
 ## Privacy
 
-MemoCtrl talks only to your own Memos servers. Sign-ins are kept in the phone's keyring; it has no analytics and writes no log files.
+MemoCtrl talks only to your own Memos servers, to openstreetmap.org for the map in Places once you turn that on, and to the websites a memo's pictures come from once you allow pictures from other websites. Sign-ins are kept in the phone's keyring; it has no analytics and writes no log files.
 Developers: see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Security
