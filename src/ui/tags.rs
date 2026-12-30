@@ -323,7 +323,7 @@ pub fn tag_actions(win: &Window, tag: &str) {
     );
 }
 
-fn rename(win: &Window, tag: &str, n: usize) {
+pub fn rename(win: &Window, tag: &str, n: usize) {
     let (w, tg) = (win.clone(), tag.to_string());
     text_input_dialog(win.widget(), &f("Rename #{tag}", &[("tag", &tag)]), t("New name"), t("Next"), tag, move |typed| {
         let Some(clean) = markdown::clean_tag_name(&typed) else {

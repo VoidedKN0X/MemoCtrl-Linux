@@ -81,6 +81,38 @@ pub fn open_named(w: &Window, name: &str) {
                 crate::ui::editor::open(w, crate::ui::editor::Start::Edit(m.identifier));
             }
         }
+        // For the walk through the pages (MEMOCTRL_TEST_SOAK): whatever there is of each.
+        #[cfg(feature = "testhooks")]
+        "newest-tag" | "tag-actions" | "tag-name" => {
+            let tags: Vec<String> = accounts::active().map(|s| s.repo.list_tags()).unwrap_or_default();
+            match (tags.first(), name) {
+                (Some(tag), "newest-tag") => w.push(&crate::ui::memos::tag_page(w, tag)),
+                (Some(tag), "tag-name") => crate::ui::tags::rename(w, tag, 2),
+                (Some(tag), _) => crate::ui::tags::tag_actions(w, tag),
+                _ => {}
+            }
+        }
+        #[cfg(feature = "testhooks")]
+        "shared" => {
+            if let Some(id) = accounts::active().and_then(|s| s.repo.list_memos().into_iter().filter_map(|m| m.remote_id).nth(1)) {
+                w.push(&crate::ui::detail::shared_page(w, &id));
+            }
+        }
+        #[cfg(feature = "testhooks")]
+        "a-view" | "view-form" => {
+            let (w, form) = (w.clone(), name == "view-form");
+            if let Some(s) = accounts::active() {
+                rt::spawn_local(async move {
+                    let r = s.remote().clone();
+                    let Some(v) = rt::run(async move { r.list_views().await }).await.ok().and_then(|l| l.into_iter().nth(1)) else { return };
+                    if form {
+                        crate::ui::views::view_dialog(&w, Some(v), std::rc::Rc::new(|| {}));
+                    } else {
+                        w.push(&crate::ui::views::view_memos_page(&w, &v.title, &v.filter));
+                    }
+                });
+            }
+        }
         n if n.starts_with("tag:") => w.push(&crate::ui::memos::tag_page(w, &n[4..])),
         _ => w.push(&page(w)),
     }

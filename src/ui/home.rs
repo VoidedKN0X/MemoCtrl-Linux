@@ -195,15 +195,19 @@ pub fn page(win: &Window) -> adw::NavigationPage {
     if crate::test_mode() {
         use crate::ui::soak::Step;
         let mut steps: Vec<Step> = vec![];
-        for tab in ["memos", "tags", "search"] {
+        for tab in ["memos", "tags", "explore", "search"] {
             let w = win.clone();
             steps.push((tab, Rc::new(move || w.select_tab(tab))));
         }
-        for p in ["settings", "editor", "accounts", "archive", "calendar", "attachments", "views", "places", "you"] {
+        // (The calendar last: after a reader of the screen has been there, GTK ends the app when it closes.)
+        for p in ["settings", "editor", "accounts", "archive", "attachments", "views", "places", "you", "add", "memo:0", "memo:1", "memo:2", "edit:2", "newest-tag", "shared", "a-view", "view-form", "tag-actions", "tag-name", "calendar"] {
             let w = win.clone();
             steps.push((p, Rc::new(move || {
                 w.select_tab("memos");
                 if !crate::data::lock::is_locked() {
+                    // (Else the page for another account uses the app "without a server" by itself, and all pages after it are empty.)
+                    #[cfg(feature = "testhooks")]
+                    unsafe { std::env::remove_var("MEMOCTRL_TEST_SIGNIN") };
                     if p == "you" {
                         w.push(&crate::ui::you::page(&w));
                     } else {
