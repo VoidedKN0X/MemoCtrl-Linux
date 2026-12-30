@@ -4,6 +4,14 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.31 (2026-12-30)
+
+a tag with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.
+
+**Fixed:** a damaged JPEG XL picture in a memo could keep the phone busy until MemoCtrl was closed. JPEG XL pictures and drawings (SVG) in memos are no longer shown: in their place stands "Can't show this picture". The files themselves stay as they are.
+
+Checked on a PC with the phone's system and a made-up Memos server: tags with long names at normal and large text, signed in, with the buttons at the top tapped; "Forgot PIN?" refused and confirmed; 400 starts one after another, half of them with the app lock on and half on one processor core; memos with a damaged JPEG XL picture, an SVG drawing and ordinary JPEG, PNG and WebP pictures; the pages in German and French with large text. On a Fairphone 6: updated over 1.0.30 with an app PIN, and "Forgot PIN?" refused and confirmed with a stand-in for the phone's question. Not tried: a real Memos server, the phone's own password question with a real password, and a real finger on the screen.
+
 ## v1.0.30 (2026-12-29)
 
 "Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
