@@ -190,6 +190,8 @@ fn item(cx: &mut Ctx, ordered: bool, n: u64) -> gtk::Widget {
         let strut = label("", &["md-p"]);
         line.append(&cb);
         line.append(&strut);
+        // (The box's own wish to fill the height stays in the line: else the items share the whole page.)
+        line.set_vexpand(false);
         marker = line.upcast();
     } else if let Some(m) = marker.downcast_ref::<gtk::Label>() {
         m.set_valign(gtk::Align::Start);

@@ -42,7 +42,12 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     top.append(&gtk::Label::builder().label("MemoCtrl").css_classes(["wordmark"]).xalign(0.0).valign(gtk::Align::Center).build());
     col.append(&top);
     col.append(&gtk::Label::builder().label(if adding { t("Add a server") } else { "MemoCtrl" }).css_classes(["signin-title"]).xalign(0.0).wrap(true).build());
-    col.append(&label(t("Sign in to your Memos server with the address you'd open in a browser."), &["dim-label"]));
+    let gone = if adding { None } else { accounts::gone() };
+    let about = match &gone {
+        Some(a) => f("Your sign-in to {server} isn't in this phone's keyring any more. Sign in again.", &[("server", &a.host)]),
+        None => t("Sign in to your Memos server with the address you'd open in a browser.").to_string(),
+    };
+    col.append(&label(&about, &["dim-label"]));
 
     let address = adw::EntryRow::builder().title(t("Server address")).input_purpose(gtk::InputPurpose::Url).build();
     address.set_input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::LOWERCASE);
@@ -96,6 +101,11 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     }
 
     let label_row = adw::EntryRow::builder().title(t("Account name (optional)")).build();
+    if let Some(a) = &gone {
+        address.set_text(&a.host);
+        username.set_text(&a.username);
+        label_row.set_text(&a.label);
+    }
     let lb = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     lb.append(&label_row);
     let cert_row = adw::ActionRow::builder().title(t("Client certificate")).activatable(true).build();

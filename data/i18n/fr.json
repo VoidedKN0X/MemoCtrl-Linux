@@ -533,6 +533,7 @@
 "You'll confirm with your phone's password first.": "Vous confirmerez d'abord avec le mot de passe de votre téléphone.",
 "Confirm with your phone's password": "Confirmez avec le mot de passe de votre téléphone",
 "Couldn't confirm it's you. Nothing was deleted.": "Impossible de confirmer que c'est vous. Rien n'a été supprimé.",
+"Your sign-in to {server} isn't in this phone's keyring any more. Sign in again.": "Votre connexion à {server} n'est plus dans le trousseau de ce téléphone. Reconnectez-vous.",
 "Saved views need a server": "Les vues enregistrées nécessitent un serveur",
 "They are kept on a Memos server. The memos you're looking at are only on this phone.": "Elles sont conservées sur un serveur Memos. Les mémos que vous voyez sont uniquement sur ce téléphone."
 }

@@ -204,6 +204,13 @@ static SILENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 static RETRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static AGAIN: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
+/// The keyring answers, and holds no token (any more) for the account that was open: said on the sign-in page.
+static GONE: Mutex<Option<Account>> = Mutex::new(None);
+
+pub fn gone() -> Option<Account> {
+    GONE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 pub fn silent() -> bool {
     SILENT.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -422,6 +429,8 @@ async fn activate(acc: &Account, known_token: Option<String>) {
         }
     };
     SILENT.store(false, std::sync::atomic::Ordering::SeqCst);
+    // (While the app lock is shut there is a sealed one, which isn't gone.)
+    *GONE.lock().unwrap_or_else(|e| e.into_inner()) = (token.is_none() && (!lock::enabled() || lock::is_open())).then(|| acc.clone());
     let Some(token) = token else {
         set_active(None);
         return;
