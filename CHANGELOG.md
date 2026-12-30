@@ -4,6 +4,18 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.34 (2026-12-30)
+
+turning the app lock off could lose a sign-in saved at that very moment. It is now kept.
+
+**Fixed:** with very large text the page to add a server was wider than the screen in German.
+
+**Better with large text:** the titles of pages keep their words whole, and so do the words in empty text fields.
+
+**Better in German:** dates have their dot: "30. Dezember".
+
+Checked on a PC with the phone's system and made-up data: the app lock turned off while a sign-in was saved again and again; the pages in German and French with large text and long names; the app lock turned on and off with both keyring services; 400 starts one after another, half of them with the app lock on and half on one processor core. On a Fairphone 6: updated from the last version with an app PIN, a wrong and the right PIN, five starts. Not tried: a real finger on the screen.
+
 ## v1.0.33 (2026-12-30)
 
 in an open memo with a check list, the items were pulled apart down the whole page.
