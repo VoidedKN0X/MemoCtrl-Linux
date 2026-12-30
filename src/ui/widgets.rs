@@ -223,7 +223,8 @@ impl BackBar {
         hb.pack_start(&back);
         // (Two lines when it doesn't fit on one, in large text.)
         let tl = gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
-        hb.pack_start(&tl);
+        // (Beside the buttons at the other end, not under them.)
+        hb.pack_start(&super::title_slot::Slot::around(&tl));
         let me = BackBar { hb, back, title: tl };
         me.set_title(title);
         me

@@ -22,7 +22,7 @@ const PAGE_SIZE: usize = 30;
 
 pub fn page(win: &Window) -> adw::NavigationPage {
     let header = BackBar::new(t("Saved views"), None).hb;
-    let add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(t("New view")).build();
+    let add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(t("New view")).valign(gtk::Align::Center).build();
     let holder = vbox(0);
     holder.set_vexpand(true);
     if accounts::active().is_some_and(|s| s.account.is_local()) {

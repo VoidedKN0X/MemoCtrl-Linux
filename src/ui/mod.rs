@@ -24,6 +24,7 @@ pub mod sheet;
 pub mod signin;
 pub mod social;
 pub mod tags;
+mod title_slot;
 pub mod touchtext;
 pub mod views;
 pub mod widgets;
