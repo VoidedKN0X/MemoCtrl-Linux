@@ -61,7 +61,8 @@ Everything MemoCtrl for Android does, on a Linux phone:
   downloaded), and **export and import the app's settings** (never a login, token or PIN; the same
   file format as the Android app)
 - **Archive** and **Attachments** pages, and a full-screen picture viewer (swipe, pinch or
-  double-tap to zoom)
+  double-tap to zoom). JPEG XL pictures and drawings (SVG) aren't shown, because a damaged one can
+  keep the phone busy
 - **Share to MemoCtrl**: open text or pictures "with" MemoCtrl from another app (after turning on
   Settings → Show in “Open with”; off by default, so MemoCtrl never becomes the phone's app for
   every text file or picture), or run `memoctrl --share-text "…" [files…]`; and a **New memo** action on the app icon
@@ -85,9 +86,8 @@ Everything MemoCtrl for Android does, on a Linux phone:
   (feedbackd): on silent nothing vibrates. The app has no switch of its own for them.
 - **English, Dutch, French and German**, following your phone's language
 
-Your login (the access token) is kept in the keyring (gnome-keyring), never in a file. MemoCtrl has
-no analytics or tracking; it only talks to your own Memos server (and openstreetmap.org for the
-Places map, only after you turn that on).
+Your login (the access token) is kept in the keyring (gnome-keyring), never in a file.
+MemoCtrl has no analytics or tracking; [Privacy](#privacy) says what it connects to.
 
 ## Install on your phone (postmarketOS / Alpine, aarch64)
 

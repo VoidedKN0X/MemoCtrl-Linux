@@ -6,7 +6,7 @@ This file follows the release list in the app's AppStream metadata (`data/com.vk
 
 ## v1.0.34 (2026-12-30)
 
-turning the app lock off could lose a sign-in saved at that very moment. It is now kept.
+**Fixed:** turning the app lock off could lose a sign-in saved at that very moment. It is now kept.
 
 **Fixed:** with very large text the page to add a server was wider than the screen in German.
 
@@ -18,7 +18,7 @@ Checked on a PC with the phone's system and made-up data: the app lock turned of
 
 ## v1.0.33 (2026-12-30)
 
-in an open memo with a check list, the items were pulled apart down the whole page.
+**Fixed:** in an open memo with a check list, the items were pulled apart down the whole page.
 
 **Fixed:** when your sign-in isn't in the phone's keyring any more, MemoCtrl says so and fills in the server's address and your user name. Before, it looked as if you had never signed in. Your memos are there again after you sign in.
 
@@ -32,7 +32,7 @@ With the phone on its side, the page for your PIN goes back to its top after a w
 
 ## v1.0.31 (2026-12-30)
 
-a tag with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.
+**Fixed:** a tag with a long name shows its name beside the buttons, over two lines if needed. Before, it lay under the buttons.
 
 **Fixed:** a damaged JPEG XL picture in a memo could keep the phone busy until MemoCtrl was closed. JPEG XL pictures and drawings (SVG) in memos are no longer shown: in their place stands "Can't show this picture". The files themselves stay as they are.
 
@@ -40,7 +40,7 @@ Checked on a PC with the phone's system and a made-up Memos server: tags with lo
 
 ## v1.0.30 (2026-12-29)
 
-"Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
+**Changed:** "Forgot PIN?" on the lock screen asks for your phone's password before it deletes anything. A wrong password, or closing the question, deletes nothing.
 
 **Fixed:** with a keyboard, Enter on the PIN page always gives the PIN. Before, it could press a number button instead.
 
@@ -170,7 +170,7 @@ The app lock's settings now say correctly that your phone checks the fingerprint
 
 ## v1.0.11 (2026-12-22)
 
-with NtfyCtrl installed and switched on, background sync no longer keeps MemoCtrl in memory: NtfyCtrl starts it for each sync and it ends again. With the app lock on, MemoCtrl keeps its own timer.
+**New:** with NtfyCtrl installed and switched on, background sync no longer keeps MemoCtrl in memory: NtfyCtrl starts it for each sync and it ends again. With the app lock on, MemoCtrl keeps its own timer.
 
 ## v1.0.10 (2026-12-22)
 
