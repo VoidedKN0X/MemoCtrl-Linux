@@ -339,13 +339,36 @@ async fn token_of(key: &str) -> Result<Option<String>, ()> {
 
 /// Saves a token: sealed with the app lock's key too when the lock is on.
 async fn store_token(key: &str, token: &str) -> Result<(), ApiError> {
-    let value = if lock::enabled() { lock::seal(token).ok_or_else(|| ApiError::api(t("Unlock MemoCtrl first.")))? } else { token.to_string() };
-    if !write_token(key, &value).await {
-        return Err(ApiError::Other(t("Couldn't save your login in the keyring.").into()));
+    loop {
+        let sealed = lock::seal_now();
+        let value = if sealed { lock::seal(token).ok_or_else(|| ApiError::api(t("Unlock MemoCtrl first.")))? } else { token.to_string() };
+        if !write_token(key, &value).await {
+            return Err(ApiError::Other(t("Couldn't save your login in the keyring.").into()));
+        }
+        // (The app lock went on or off while the keyring was asked: once more, the way it is now.)
+        if sealed == lock::seal_now() {
+            break;
+        }
     }
     set_left(key, false);
     TOKENS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key.to_string(), token.to_string());
     Ok(())
+}
+
+/// Test hook: CTRL_TEST_GAP=30 goes on saving a login for that many seconds from the PIN on that turns the lock off, and says
+/// each time whether it is sealed.
+#[cfg(feature = "testhooks")]
+pub fn test_gap() {
+    let Some(n) = std::env::var("CTRL_TEST_GAP").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+    let Some(key) = accounts().iter().find(|a| !a.is_local()).map(|a| a.key()) else { return };
+    let Some(token) = TOKENS.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()) else { return };
+    tokio::spawn(async move {
+        for i in 0..n * 2 {
+            let saved = store_token(&key, &token).await.is_ok();
+            println!("TEST gap {i}: lock on {}, open {}, saved {saved}, login sealed {:?}", lock::enabled(), lock::is_open(), stored_token(&key).await.map(|t| t.map(|t| lock::is_sealed(&t))));
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    });
 }
 
 /// Seals or unseals every saved token to match [seal] (only while unlocked). False when one of them

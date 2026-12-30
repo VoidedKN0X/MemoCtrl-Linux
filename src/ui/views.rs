@@ -134,6 +134,7 @@ fn delete_view(win: &Window, v: &SavedView, done: Rc<dyn Fn()>) {
 /// Name and filter of a view. The server checks the filter and says what's wrong with it.
 pub fn view_dialog(win: &Window, existing: Option<SavedView>, done: Rc<dyn Fn()>) {
     let title = adw::EntryRow::builder().title(t("Name")).text(existing.as_ref().map(|v| v.title.clone()).unwrap_or_default()).build();
+    crate::ui::hint::fits(&title);
     let lb = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     lb.append(&title);
     let (frame, filter) = text_area(&existing.as_ref().map(|v| v.filter.clone()).unwrap_or_default(), true, 3);

@@ -17,7 +17,7 @@
 "A saved view is a name for a filter, such as all pinned memos. They are the same ones the Memos website shows.": "Eine gespeicherte Ansicht ist ein Name für einen Filter, etwa alle angehefteten Memos. Es sind dieselben, die die Memos-Website zeigt.",
 "A tag can't be empty or have spaces or #": "Ein Tag darf nicht leer sein und keine Leerzeichen oder # enthalten",
 "About": "Über",
-"Access token": "Zugriffstoken",
+"Access token": "Zugriffs­token",
 "Account name (optional)": "Kontoname (optional)",
 "Active": "Aktiv",
 "Add a location to a memo in the editor and it shows up here.": "Füge einem Memo im Editor einen Ort hinzu, dann erscheint es hier.",
@@ -535,5 +535,5 @@
 "Couldn't confirm it's you. Nothing was deleted.": "Konnte nicht bestätigen, dass du es bist. Es wurde nichts gelöscht.",
 "Your sign-in to {server} isn't in this phone's keyring any more. Sign in again.": "Deine Anmeldung bei {server} ist nicht mehr im Schlüsselbund dieses Telefons. Melde dich neu an.",
 "Saved views need a server": "Gespeicherte Ansichten brauchen einen Server",
-"They are kept on a Memos server. The memos you're looking at are only on this phone.": "Sie liegen auf einem Memos-Server. Die Memos, die du gerade siehst, sind nur auf diesem Smartphone."
+"They are kept on a Memos server. The memos you're looking at are only on this phone.": "Sie liegen auf einem Memos-Server. Die Memos, die du gerade siehst, sind nur auf diesem Telefon."
 }

@@ -355,15 +355,44 @@ pub async fn disable_since(at: u32) -> bool {
     turn_off(move || locks() == at).await
 }
 
+/// The app lock is being turned off: nothing may be sealed with it any more, as its key goes in a moment.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// [LEAVING] for as long as this lives.
+struct Leaving;
+
+impl Leaving {
+    fn new() -> Leaving {
+        LEAVING.store(true, Ordering::SeqCst);
+        Leaving
+    }
+}
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        LEAVING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Whether a login written now is sealed. (The app may have locked while the lock goes off: then the lock stays on.)
+pub fn seal_now() -> bool {
+    enabled() && !(LEAVING.load(Ordering::SeqCst) && is_open())
+}
+
 async fn turn_off(still: impl Fn() -> bool) -> bool {
+    #[cfg(feature = "testhooks")]
+    crate::data::accounts::test_gap();
+    let leaving = Leaving::new();
     // The lock's key opens the saved tokens: it only goes when every one is back in plain keyring storage.
     if !crate::data::accounts::apply_sealing(false).await {
+        drop(leaving);
         let _ = crate::data::accounts::apply_sealing(true).await;
         return false;
     }
     if remove(still).await {
         return true;
     }
+    drop(leaving);
     let _ = crate::data::accounts::apply_sealing(true).await;
     false
 }
@@ -372,9 +401,9 @@ async fn remove(still: impl Fn() -> bool) -> bool {
     if !clear_mark().await {
         return false;
     }
-    // Test hook: MEMOCTRL_TEST_SLOW_OFF=4 makes it take that many seconds.
+    // Test hook: CTRL_TEST_SLOW_OFF=4 makes it take that many seconds.
     #[cfg(feature = "testhooks")]
-    slow("MEMOCTRL_TEST_SLOW_OFF").await;
+    slow("CTRL_TEST_SLOW_OFF").await;
     // (The keyring can take long to answer.)
     if !still() || !FILE.turn_off() {
         sync_mark().await;

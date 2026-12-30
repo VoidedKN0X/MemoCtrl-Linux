@@ -41,7 +41,10 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     }
     top.append(&gtk::Label::builder().label("MemoCtrl").css_classes(["wordmark"]).xalign(0.0).valign(gtk::Align::Center).build());
     col.append(&top);
-    col.append(&gtk::Label::builder().label(if adding { t("Add a server") } else { "MemoCtrl" }).css_classes(["signin-title"]).xalign(0.0).wrap(true).build());
+    let head = gtk::Label::builder().label(if adding { t("Add a server") } else { "MemoCtrl" }).css_classes(["signin-title"]).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).build();
+    // (Its longest word stays whole at large text: the page was wider than the window.)
+    crate::ui::fit::when_sized(&head, |l, width| word_fits(l, width - 48));
+    col.append(&head);
     let gone = if adding { None } else { accounts::gone() };
     let about = match &gone {
         Some(a) => f("Your sign-in to {server} isn't in this phone's keyring any more. Sign in again.", &[("server", &a.host)]),
@@ -50,6 +53,7 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     col.append(&label(&about, &["dim-label"]));
 
     let address = adw::EntryRow::builder().title(t("Server address")).input_purpose(gtk::InputPurpose::Url).build();
+    crate::ui::hint::fits(&address);
     address.set_input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::LOWERCASE);
     let addr_box = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     addr_box.append(&address);
@@ -79,10 +83,13 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
 
     let creds = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     let username = adw::EntryRow::builder().title(t("Username")).build();
+    crate::ui::hint::fits(&username);
     username.set_input_hints(gtk::InputHints::NO_SPELLCHECK | gtk::InputHints::LOWERCASE);
     // Kept in memory only for this screen; never saved.
     let password = adw::PasswordEntryRow::builder().title(t("Password")).build();
+    crate::ui::hint::fits(&password);
     let token = adw::PasswordEntryRow::builder().title(t("Access token")).visible(false).build();
+    crate::ui::hint::fits(&token);
     creds.append(&username);
     creds.append(&password);
     creds.append(&token);
@@ -101,6 +108,7 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     }
 
     let label_row = adw::EntryRow::builder().title(t("Account name (optional)")).build();
+    crate::ui::hint::fits(&label_row);
     if let Some(a) = &gone {
         address.set_text(&a.host);
         username.set_text(&a.username);

@@ -27,6 +27,7 @@ pub mod tags;
 mod title_slot;
 pub mod touchtext;
 pub mod views;
+pub mod hint;
 pub mod widgets;
 pub mod window;
 pub mod you;

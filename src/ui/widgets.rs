@@ -225,6 +225,7 @@ impl BackBar {
         let tl = gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
         // (Beside the buttons at the other end, not under them.)
         hb.pack_start(&super::title_slot::Slot::around(&tl));
+        title_fits(&hb, &tl);
         let me = BackBar { hb, back, title: tl };
         me.set_title(title);
         me
@@ -447,7 +448,7 @@ pub fn action_sheet(parent: &impl IsA<gtk::Widget>, title: &str, subtitle: Optio
     col.append(&head);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).margin_start(12).margin_end(12).build();
     col.append(&list);
-    let d = adw::Dialog::builder().content_width(480).build();
+    let d = adw::Dialog::builder().content_width(sheet_width(parent, 480)).build();
     let tv = adw::ToolbarView::new();
     let hb = adw::HeaderBar::builder().show_title(false).build();
     tv.add_top_bar(&hb);
@@ -472,10 +473,19 @@ pub fn action_sheet(parent: &impl IsA<gtk::Widget>, title: &str, subtitle: Optio
     d
 }
 
+/// How wide a sheet asks to be: [most], or the window where that's narrower. (Its height is measured at this width: at 480
+/// on a phone the text took fewer lines than on the page, and the buttons stood on the edge of the screen.)
+pub fn sheet_width(parent: &impl IsA<gtk::Widget>, most: i32) -> i32 {
+    match parent.as_ref().root().map_or(0, |r| r.width()) {
+        w if w > 0 => w.min(most),
+        _ => most,
+    }
+}
+
 /// Picks one of [options] in a bottom sheet (ChoiceSheet); the current one has a check mark.
 pub fn choice_sheet<T: Clone + PartialEq + 'static>(parent: &impl IsA<gtk::Widget>, title: &str, options: Vec<(T, String)>, selected: Option<T>, on: impl Fn(T) + 'static) -> adw::Dialog {
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).margin_start(12).margin_end(12).margin_bottom(16).build();
-    let d = adw::Dialog::builder().content_width(480).title(title).build();
+    let d = adw::Dialog::builder().content_width(sheet_width(parent, 480)).title(title).build();
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&adw::HeaderBar::new());
     let sc = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(560).child(&list).build();
@@ -502,6 +512,7 @@ pub fn choice_sheet<T: Clone + PartialEq + 'static>(parent: &impl IsA<gtk::Widge
 /// A dialog with one text field (TextInputDialog).
 pub fn text_input_dialog(parent: &impl IsA<gtk::Widget>, title: &str, field: &str, confirm_label: &str, initial: &str, on: impl Fn(String) + 'static) {
     let e = adw::EntryRow::builder().title(field).text(initial).activates_default(true).build();
+    crate::ui::hint::fits(&e);
     let lb = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     lb.append(&e);
     let d = adw::AlertDialog::new(Some(title), None);
@@ -639,4 +650,84 @@ fn line_in_sight(v: &gtk::TextView, page: &gtk::ScrolledWindow) {
         return;
     };
     a.set_value(a.value() + by);
+}
+
+/// The text of a menu's entry at large text: on two lines rather than wider than the window (such a menu loses its beginning or
+/// doesn't open at all), and a word that is too long alone in smaller letters.
+pub fn menu_text(l: &gtk::Label) {
+    use gtk::prelude::*;
+    let large = gtk::Settings::default().map_or(98304, |s| s.gtk_xft_dpi()).max(98304) as f64 / 98304.0;
+    if large < 1.1 {
+        return;
+    }
+    let room = (28.0 / large) as i32;
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::Word);
+    l.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+    l.set_max_width_chars(room);
+    let longest = l.text().split_whitespace().map(|w| w.chars().count() as i32).max().unwrap_or(0);
+    if longest > room {
+        // (An address or a name without spaces still breaks.)
+        l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        let small = gtk::pango::AttrList::new();
+        small.insert(gtk::pango::AttrFloat::new_scale(f64::max(room as f64 / longest as f64, 0.55)));
+        l.set_attributes(Some(&small));
+    }
+}
+
+/// A title that needs more than two lines beside the bar's buttons gets a little smaller, or more lines.
+fn title_fits(hb: &adw::HeaderBar, title: &gtk::Label) {
+    let fit = {
+        let hb = hb.downgrade();
+        move |l: &gtk::Label, width: i32| {
+            let Some(hb) = hb.upgrade() else { return };
+            let least = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).0;
+            let room = width - (least(hb.upcast_ref()) - least(l.upcast_ref())) - 2;
+            let smaller = |scale: f64| {
+                let a = gtk::pango::AttrList::new();
+                if scale < 1.0 {
+                    a.insert(gtk::pango::AttrFloat::new_scale(scale));
+                }
+                a
+            };
+            let two_lines = |scale: f64, mode: gtk::pango::WrapMode| {
+                let p = l.create_pango_layout(Some(l.text().as_str()));
+                p.set_attributes(Some(&smaller(scale)));
+                p.set_wrap(mode);
+                p.set_width(room * gtk::pango::SCALE);
+                p.line_count() <= 2 && p.pixel_size().0 <= room
+            };
+            // (With its words whole if that's possible.)
+            let sizes = [1.0, 0.9, 0.8, 0.72];
+            let fits = [gtk::pango::WrapMode::Word, gtk::pango::WrapMode::WordChar].into_iter().find_map(|mode| sizes.into_iter().find(|s| two_lines(*s, mode)));
+            l.set_attributes(Some(&smaller(fits.unwrap_or(0.8))));
+            l.set_lines(if fits.is_some() { 2 } else { 6 });
+        }
+    };
+    let fit = std::rc::Rc::new(fit);
+    let f = fit.clone();
+    title.connect_label_notify(move |l| {
+        if let Some(width) = l.root().map(|r| r.width()).filter(|w| *w > 0) {
+            f(l, width);
+        }
+    });
+    super::fit::when_sized(title, move |l, width| fit(l, width));
+}
+
+/// Smaller letters when the widest word of `l` is wider than `room`.
+pub fn word_fits(l: &gtk::Label, room: i32) {
+    l.set_attributes(None);
+    l.set_wrap_mode(gtk::pango::WrapMode::Word);
+    let mut scale = 1.0;
+    for _ in 0..3 {
+        let word = l.measure(gtk::Orientation::Horizontal, -1).0;
+        if word <= room || room <= 0 {
+            break;
+        }
+        scale = f64::max(scale * room as f64 / word as f64 * 0.98, 0.65);
+        let small = gtk::pango::AttrList::new();
+        small.insert(gtk::pango::AttrFloat::new_scale(scale));
+        l.set_attributes(Some(&small));
+    }
+    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
 }

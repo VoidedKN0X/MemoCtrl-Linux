@@ -66,6 +66,9 @@ pub fn lang() -> &'static str {
 /// A date in the phone's language: GLib's %a, %A, %b and %B come from the C library, which on
 /// postmarketOS (musl) only knows English, so the names come from here.
 pub fn format_date(d: &gtk::glib::DateTime, fmt: &str) -> String {
+    // (German writes a dot after the day: 30. Dezember.)
+    let dots = fmt.replace("%e %", "%e. %").replace("%-d %", "%-d. %");
+    let fmt = if lang() == "de" { dots.as_str() } else { fmt };
     const DAYS: [[&str; 7]; 4] = [
         ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
         ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"],

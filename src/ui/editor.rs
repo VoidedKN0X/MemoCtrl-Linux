@@ -451,12 +451,22 @@ pub fn open(win: &Window, start: Start) {
     // A plain row, not a header bar: a header bar keeps its (empty) middle centred, which left the
     // title only half the width ("Nouveau m…" beside Publier). The title takes all the room left.
     let close = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(t("Close")).css_classes(["square-button"]).valign(gtk::Align::Center).build();
-    let title_label = gtk::Label::builder().label(if is_edit { t("Edit memo") } else { t("New memo") }).xalign(0.0).hexpand(true).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
+    let title_label = gtk::Label::builder().label(if is_edit { t("Edit memo") } else { t("New memo") }).xalign(0.0).hexpand(true).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).natural_wrap_mode(gtk::NaturalWrapMode::None).lines(3).ellipsize(gtk::pango::EllipsizeMode::End).valign(gtk::Align::Center).css_classes(["back-title"]).build();
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     header.add_css_class("editor-bar");
     header.append(&close);
     header.append(&title_label);
     header.append(&post);
+    {
+        let (bar, post) = (header.downgrade(), post.downgrade());
+        crate::ui::fit::when_sized(&title_label, move |l, width| {
+            let (Some(bar), Some(post)) = (bar.upgrade(), post.upgrade()) else { return };
+            let least = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).0;
+            // (Post keeps its whole word as well.)
+            let post = post.measure(gtk::Orientation::Horizontal, -1);
+            crate::ui::widgets::word_fits(l, width - (least(bar.upcast_ref()) - least(l.upcast_ref())) - (post.1 - post.0) - 2);
+        });
+    }
 
     // ---------- The text and what's attached ----------
     let frame = gtk::Overlay::new();
@@ -909,12 +919,13 @@ fn tag_menu(st: &Rc<State>, anchor: &gtk::Button) {
         return;
     }
     let col = vbox(0);
-    let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&col).propagate_natural_height(true).max_content_height(360).hscrollbar_policy(gtk::PolicyType::Never).build()).build();
+    let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&col).propagate_natural_width(true).propagate_natural_height(true).max_content_height(360).hscrollbar_policy(gtk::PolicyType::Never).build()).build();
     pop.set_parent(anchor);
     let add = |label_text: String, insert: String| {
         let b = gtk::Button::builder().label(&label_text).css_classes(["flat"]).build();
         if let Some(l) = b.child().and_then(|c| c.downcast::<gtk::Label>().ok()) {
             l.set_xalign(0.0);
+            crate::ui::widgets::menu_text(&l);
         }
         let (st, pop) = (st.clone(), pop.clone());
         b.connect_clicked(move |_| {
@@ -960,8 +971,11 @@ fn visibility_sheet(st: &Rc<State>) {
 fn location_dialog(st: &Rc<State>) {
     let cur = st.location.borrow().clone();
     let name = adw::EntryRow::builder().title(t("Place name")).text(cur.as_ref().map(|l| l.placeholder.clone()).unwrap_or_default()).build();
+    crate::ui::hint::fits(&name);
     let lat = adw::EntryRow::builder().title(t("Latitude")).text(cur.as_ref().map(|l| l.latitude.to_string()).unwrap_or_default()).input_purpose(gtk::InputPurpose::Number).build();
+    crate::ui::hint::fits(&lat);
     let lon = adw::EntryRow::builder().title(t("Longitude")).text(cur.as_ref().map(|l| l.longitude.to_string()).unwrap_or_default()).input_purpose(gtk::InputPurpose::Number).build();
+    crate::ui::hint::fits(&lon);
     let lb = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     lb.append(&name);
     lb.append(&lat);
