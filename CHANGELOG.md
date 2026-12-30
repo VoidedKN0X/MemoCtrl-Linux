@@ -4,6 +4,16 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.33 (2026-12-30)
+
+in an open memo with a check list, the items were pulled apart down the whole page.
+
+**Fixed:** when your sign-in isn't in the phone's keyring any more, MemoCtrl says so and fills in the server's address and your user name. Before, it looked as if you had never signed in. Your memos are there again after you sign in.
+
+**Fixed:** a PIN typed while the phone asks for the keyring's password now says "Waiting for the keyring", and MemoCtrl opens by itself after the answer.
+
+Checked on a PC with the phone's system and made-up memos: the sign-in taken out of the keyring, signed in again, restarted; the keyring's password asked and answered late, also with a PIN typed in the meantime, with both keyring services; a check list opened at two text sizes; 400 starts one after another, half of them with the app lock on and half on one processor core. On a Fairphone 6: updated from 1.0.32 with an app PIN, a wrong and the right PIN, five starts. Not tried: a real server, a real finger on the screen.
+
 ## v1.0.32 (2026-12-30)
 
 With the phone on its side, the page for your PIN goes back to its top after a wrong PIN, so you see "Wrong PIN" or how long to wait. Before, that text stayed out of sight when you had scrolled down to the lower digits. Checked on a Fairphone 6 with made-up data and a test build of the same code: updated from 1.0.31 with a PIN, a wrong PIN refused, PIN changed, after a restart the old one is refused and the new one opens. On a PC with the phone's system: the lock page on its side at two text sizes with wrong PINs, the wait and the right PIN, and 100 starts with and without a PIN. Not tried: turning the phone itself, a real finger.
