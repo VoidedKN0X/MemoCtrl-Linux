@@ -59,6 +59,12 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.35" date="2026-12-31">
+      <description>
+        <p>The menu was higher than the screen, and the last lines couldn't be reached. It now scrolls, and the close button stays in sight.</p>
+      </description>
+      <url type="details">https://github.com/VoidedKN0X/MemoCtrl-Linux/releases/tag/v1.0.35</url>
+    </release>
     <release version="1.0.34" date="2026-12-30">
       <description>
         <p>Turning the app lock off could lose a sign-in saved at that very moment. It is now kept.</p>

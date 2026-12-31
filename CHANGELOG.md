@@ -4,6 +4,12 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.35 (2026-12-31)
+
+**Fixed: the menu of a memo with the phone on its side.** The menu was higher than the screen, and the last lines couldn't be reached. It now scrolls, and the close button stays in sight.
+
+Checked on a PC with the phone's system and made-up data: the menu opened upright and on its side, turned while it was open, scrolled with a (simulated) finger to the last line and dragged shut, in English and German, at normal and twice the text size. On a Fairphone 6: updated from the last version with an app PIN, a wrong and the right PIN, five starts, and the menu in a window as large as the turned screen. Not tried: turning the phone itself, a real finger on the screen.
+
 ## v1.0.34 (2026-12-30)
 
 **Fixed:** turning the app lock off could lose a sign-in saved at that very moment. It is now kept.
