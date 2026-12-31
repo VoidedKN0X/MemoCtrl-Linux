@@ -4,6 +4,16 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.36 (2026-12-31)
+
+**Screen readers no longer end the app.** When a memo with a link in it was changed or closed while a screen reader was on, MemoCtrl could end by itself a moment later: GTK entered such a link twice, and the second entry pointed nowhere once the text was gone. It is entered once now. Nothing changes when no screen reader is used.
+
+**Voice memos when the sound service is stuck.** With a sound service that does not answer, MemoCtrl could stand still while starting or ending a voice memo. Now it says "Couldn't record" after about two seconds, also when there is no microphone at all (before, "Stop and attach" then attached nothing and said nothing). When the sound stops coming in the middle of a recording, what was said until then is attached.
+
+**Fixed: a rare crash.** MemoCtrl could, rarely, close by itself while a window to save a file closed.
+
+Seen on a PC with the phone's system and a made-up server. The reader was a test program that reads the pages the way a screen reader does: 1.0.35 ended after a memo was edited, this version did not. The sound service was a stand-in: none, one that does not answer, one without a microphone, one that stops partway, and a normal one (the recording was whole). A settings file saved, cancelled and replaced, and every page in German and French on a screen of 360 points. On a Fairphone 6: the update from 1.0.35 with a PIN, a wrong and the right PIN, five starts, and a recording attached, made from a test tone. Not tried: a real microphone, a real screen reader on the phone, a real server, and a reader whose very first question to the app is what's under the finger, on a link; that may still go wrong.
+
 ## v1.0.35 (2026-12-31)
 
 **Fixed: the menu of a memo with the phone on its side.** The menu was higher than the screen, and the last lines couldn't be reached. It now scrolls, and the close button stays in sight.
