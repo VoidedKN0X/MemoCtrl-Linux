@@ -13,7 +13,7 @@ testhooks = []
 
 [dependencies]
 tracing = { version = "0.1", default-features = false, features = ["std"] }
-gtk = { package = "gtk4", version = "0.11", features = ["v4_20"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_20", "gnome_43"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_8"] }
 gst = { package = "gstreamer", version = "0.25", features = ["v1_24"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }

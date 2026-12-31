@@ -4,6 +4,7 @@ pub mod attachments;
 pub mod calm;
 pub mod inview;
 pub mod links;
+pub mod mic;
 pub mod room;
 pub mod fit;
 pub mod calendar;

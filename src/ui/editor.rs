@@ -1154,15 +1154,14 @@ fn voice_dialog(st: &Rc<State>) {
     d.set_close_response("discard");
     d.set_can_close(true);
     // For checking the recorder on a device without its microphone: MEMOCTRL_TEST_AUDIO_SRC=audiotestsrc.
-    let source = crate::hook!("MEMOCTRL_TEST_AUDIO_SRC").ok().filter(|s| s == "audiotestsrc").map(|s| format!("{s} is-live=true")).unwrap_or_else(|| "autoaudiosrc".into());
-    let _ = gst::init();
-    let pipeline = gst::parse::launch(&format!("{source} ! audioconvert ! audioresample ! opusenc bitrate=64000 ! oggmux ! filesink location=\"{}\"", file.display().to_string().replace('"', "")))
-        .ok()
+    let source = crate::hook!("MEMOCTRL_TEST_AUDIO_SRC").ok().filter(|s| s == "audiotestsrc").map(|s| format!("{s} is-live=true"));
+    let source = gst::init().ok().and_then(|_| source.or_else(|| crate::ui::mic::source().map(str::to_string)));
+    let pipeline = source.and_then(|source| gst::parse::launch(&format!("{source} ! audioconvert ! audioresample ! opusenc bitrate=64000 ! oggmux ! filesink buffer-mode=unbuffered location=\"{}\"", file.display().to_string().replace('"', ""))).ok())
         .and_then(|p| p.downcast::<gst::Pipeline>().ok());
     let started = pipeline.as_ref().map(|p| p.set_state(gst::State::Playing).is_ok()).unwrap_or(false);
     if !started {
         if let Some(p) = &pipeline {
-            let _ = p.set_state(gst::State::Null);
+            crate::ui::mic::finish(p, false);
         }
         let _ = std::fs::remove_file(&file);
         info_dialog(st.win.widget(), t("Couldn't record"), t("The microphone couldn't be started. Another app may be using it."));
@@ -1174,13 +1173,7 @@ fn voice_dialog(st: &Rc<State>) {
     // Ends the recording cleanly so the file is complete.
     let finish = {
         let p = pipeline.clone();
-        move || {
-            p.send_event(gst::event::Eos::new());
-            if let Some(bus) = p.bus() {
-                let _ = bus.timed_pop_filtered(gst::ClockTime::from_seconds(3), &[gst::MessageType::Eos, gst::MessageType::Error]);
-            }
-            let _ = p.set_state(gst::State::Null);
-        }
+        move || crate::ui::mic::finish(&p, true)
     };
     let finish = Rc::new(finish);
     {
@@ -1220,6 +1213,9 @@ fn voice_dialog(st: &Rc<State>) {
         tracing::debug!("voice: response {r}, size {:?}", std::fs::metadata(&file).map(|m| m.len()));
         if r == "attach" && ok {
             upload_all(&st2, vec![file.clone()]);
+        } else if r == "attach" {
+            // (The sound service was there, but no sound ever came: no microphone, or another app keeps it.)
+            info_dialog(st2.win.widget(), t("Couldn't record"), t("The microphone couldn't be started. Another app may be using it."));
         }
         let _ = std::fs::remove_file(&file);
     });
