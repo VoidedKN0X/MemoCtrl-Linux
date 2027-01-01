@@ -487,8 +487,17 @@ pub fn open(win: &Window, start: Start) {
             let (Some(bar), Some(post)) = (bar.upgrade(), post.upgrade()) else { return };
             let least = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).0;
             // (Post keeps its whole word as well.)
-            let post = post.measure(gtk::Orientation::Horizontal, -1);
-            crate::ui::widgets::word_fits(l, width - (least(bar.upcast_ref()) - least(l.upcast_ref())) - (post.1 - post.0) - 2);
+            let room = || {
+                let post = post.measure(gtk::Orientation::Horizontal, -1);
+                width - (least(bar.upcast_ref()) - least(l.upcast_ref())) - (post.1 - post.0) - 2
+            };
+            // A long title (French "Nouveau mémo") that doesn't fit beside Post: Post without its icon,
+            // which leaves the title room.
+            l.set_attributes(None);
+            if let Some(c) = post.child().and_downcast::<adw::ButtonContent>().filter(|_| l.measure(gtk::Orientation::Horizontal, -1).1 > room()) {
+                post.set_child(Some(&gtk::Label::new(Some(&c.label()))));
+            }
+            crate::ui::widgets::word_fits(l, room());
         });
     }
 
@@ -608,24 +617,6 @@ pub fn open(win: &Window, start: Start) {
     tv.set_reveal_bottom_bars(true);
     let page = adw::NavigationPage::builder().title(if is_edit { t("Edit memo") } else { t("New memo") }).child(&tv).can_pop(false).build();
     st.page.replace(Some(page.clone()));
-    // A long title (French "Nouveau mémo") that doesn't fit beside Post: Post without its icon,
-    // which leaves the title room.
-    {
-        let (tl, post) = (title_label.clone(), post.downgrade());
-        page.connect_shown(move |_| {
-            let (tl, post) = (tl.clone(), post.clone());
-            glib::idle_add_local_once(move || {
-                let Some(post) = post.upgrade() else { return };
-                if let Some(c) = post.child().and_downcast::<adw::ButtonContent>() {
-                    // The title wants more room than it got (it shows "…"): Post as text only.
-                    let (_, natural, _, _) = tl.measure(gtk::Orientation::Horizontal, -1);
-                    if tl.width() > 0 && natural > tl.width() {
-                        post.set_child(Some(&gtk::Label::new(Some(&c.label()))));
-                    }
-                }
-            });
-        });
-    }
 
     // ---------- Wiring ----------
     {
@@ -1144,6 +1135,7 @@ fn exit(st: &Rc<State>) {
         (t("Post this memo?"), t("You haven't posted it yet."), t("Post"))
     };
     let d = adw::AlertDialog::new(Some(title), Some(body));
+    d.connect_map(|d| crate::ui::widgets::whole_buttons(d.upcast_ref()));
     d.add_responses(&[("cancel", t("Cancel")), ("discard", t("Discard")), ("keep", keep_label)]);
     d.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
     d.set_response_appearance("keep", adw::ResponseAppearance::Suggested);

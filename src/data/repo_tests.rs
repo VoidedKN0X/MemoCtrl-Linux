@@ -37,6 +37,10 @@ struct Srv {
     /// The list comes back empty, though the memos are there; a sign-in page answers every delete.
     empty_list: bool,
     page: bool,
+    /// The server can't be reached: every request stays without an answer.
+    away: bool,
+    /// Deleting a file it doesn't have is an error, as on a real server.
+    strict: bool,
     /// A proxy before the server that knows no such address.
     proxy: Option<Value>,
 }
@@ -92,6 +96,9 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
     let (path, query) = path.split_once('?').unwrap_or((&path, ""));
     let js: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let mut g = s.lock().unwrap();
+    if g.away {
+        return None;
+    }
     let (mut code, mut lost) = (200, false);
     let missing = json!({"code": 5, "message": "memo not found"});
     let own_id = |g: &mut Srv, key: &str| {
@@ -191,6 +198,10 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
             lost = g.lose_patch > 0;
             g.lose_patch = g.lose_patch.saturating_sub(1);
             m
+        }
+        ("DELETE", p) if g.strict && !g.memos.iter().chain(&g.files).any(|m| m["name"] == p) => {
+            code = 500;
+            json!({"code": 13, "message": "failed to delete attachment"})
         }
         ("DELETE", p) => {
             g.memos.retain(|m| m["name"] != p);
@@ -1082,4 +1093,53 @@ fn the_first_known_text_stays_however_often_it_is_tried() {
     db::taken_out(&id, ["b".to_string()]);
     db::answered(&id, "new", &sent);
     assert_eq!(db::on_server(&id).unwrap(), db::OnServer { texts: vec![db::mark("new")], removed: vec!["b".into()] });
+}
+
+/// Taken out while the server can't be reached: it's deleted there at the next sync, with an id of the server as
+/// well as after a lost answer.
+#[test]
+fn a_file_taken_out_without_the_server_goes_there_later() {
+    let files = |s: &S| s.lock().unwrap().files.len();
+    let (s, r) = start();
+    s.lock().unwrap().strict = true;
+    let id = note(&r, "With files");
+    file(&r, &id);
+    file(&r, &id);
+    edit(&r, &id, |_| {});
+    assert!(sync(&r));
+    assert_eq!(files(&s), 2);
+    s.lock().unwrap().away = true;
+    let out = db::memo_resources(&id, &r.account_key)[0].identifier.clone();
+    r.delete_resource(&out);
+    until("the first try", || r.status().error.is_some() && !r.status().syncing);
+    assert_eq!((files(&s), db::to_delete(&r.account_key).len()), (2, 1));
+    s.lock().unwrap().away = false;
+    assert!(sync(&r));
+    assert_eq!((files(&s), db::to_delete(&r.account_key).len()), (1, 0));
+    assert_eq!(s.lock().unwrap().memos[0]["attachments"].as_array().unwrap().len(), 1);
+
+    // Sent without an answer, and taken out before that was known.
+    file(&r, &id);
+    edit(&r, &id, |_| {});
+    s.lock().unwrap().lose_file = 1;
+    assert!(!sync(&r));
+    assert_eq!(files(&s), 2);
+    s.lock().unwrap().away = true;
+    let out = db::memo_resources(&id, &r.account_key).into_iter().find(|x| x.remote_id.is_none()).unwrap();
+    assert!(db::take_out(&out, true));
+    assert!(!sync(&r));
+    assert_eq!(db::to_delete(&r.account_key).iter().map(|d| d.1).collect::<Vec<_>>(), [true]);
+    s.lock().unwrap().away = false;
+    assert!(sync(&r));
+    assert_eq!((files(&s), db::to_delete(&r.account_key).len()), (1, 0));
+
+    // One that the server doesn't have any more is done; one that is in use here stays; another account's wait.
+    let used = db::memo_resources(&id, &r.account_key)[0].remote_id.clone().unwrap();
+    db::must_delete("attachments/gone", &r.account_key);
+    db::must_delete(&used, &r.account_key);
+    db::must_delete("attachments/other", "memos:other:1");
+    assert!(sync(&r));
+    assert_eq!((files(&s), db::to_delete(&r.account_key).len(), db::to_delete("memos:other:1").len()), (1, 0, 1));
+    db::delete_account("memos:other:1");
+    assert!(db::to_delete("memos:other:1").is_empty());
 }

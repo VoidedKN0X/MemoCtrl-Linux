@@ -97,6 +97,15 @@ pub struct OnServer {
     pub removed: Vec<String>,
 }
 
+/// An attachment that was taken out here and that the server still has to delete.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PendingDelete {
+    pub account_key: String,
+    /// The id is the one it was sent with when no answer came: the server may have it.
+    #[serde(default)]
+    pub sent: bool,
+}
+
 const MAX_TEXTS: usize = 100;
 
 impl OnServer {
@@ -137,6 +146,8 @@ struct Store {
     /// Changed memos of which attachments may be missing here, because not everything in the file could be
     /// read. They don't take away what the server has: its attachments stay.
     doubt: std::collections::HashSet<String>,
+    /// By the server's id of the attachment, or the id it was sent with.
+    to_delete: HashMap<String, PendingDelete>,
 }
 
 /// The memos in the (opened) file at [path]. What can't be read costs only itself, and a copy is kept.
@@ -424,7 +435,7 @@ pub fn delete_memo(id: &str) {
 }
 
 fn forget_gone(s: &mut Store) {
-    let Store { memos, resources, sent, on_server, doubt } = s;
+    let Store { memos, resources, sent, on_server, doubt, .. } = s;
     on_server.retain(|id, _| memos.contains_key(id));
     doubt.retain(|id| memos.contains_key(id));
     sent.retain(|id, _| memos.contains_key(id) || resources.contains_key(id));
@@ -547,6 +558,7 @@ pub fn delete_account(account: &str) {
     with(|s| {
         s.resources.retain(|_, r| r.account_key != account);
         s.memos.retain(|_, m| m.account_key != account);
+        s.to_delete.retain(|_, d| d.account_key != account);
         forget_gone(s);
     });
     changed(true);
@@ -619,6 +631,49 @@ pub fn delete_resource(id: &str) {
         s.sent.remove(id);
     });
     changed(true);
+}
+
+/// Removes an attachment that was taken out here, and remembers in the same write that the server has to delete it
+/// too. False when the server can't have it. [known]: also one whose id on the server is known.
+pub fn take_out(r: &ResourceEntity, known: bool) -> bool {
+    let waits = with(|s| {
+        let row = s.resources.remove(&r.identifier);
+        let sent = s.sent.remove(&r.identifier);
+        // (What was stored since [r] was read counts.)
+        let remote_id = row.and_then(|x| x.remote_id).or_else(|| r.remote_id.clone());
+        let (id, sent) = match (remote_id, sent) {
+            (Some(id), _) if known => (id, false),
+            (None, Some(x)) => (x.id, true),
+            _ => return false,
+        };
+        s.to_delete.insert(id, PendingDelete { account_key: r.account_key.clone(), sent });
+        true
+    });
+    changed(true);
+    waits
+}
+
+pub fn must_delete(remote_id: &str, account: &str) {
+    with(|s| s.to_delete.insert(remote_id.into(), PendingDelete { account_key: account.into(), sent: false }));
+    changed(false);
+}
+
+/// The attachments that were taken out here and that the server still has to delete: (id, sent).
+pub fn to_delete(account: &str) -> Vec<(String, bool)> {
+    let mut v: Vec<(String, bool)> = with(|s| s.to_delete.iter().filter(|(_, d)| d.account_key == account).map(|(id, d)| (id.clone(), d.sent)).collect());
+    v.sort();
+    v
+}
+
+pub fn deleted(id: &str) {
+    if with(|s| s.to_delete.remove(id)).is_some() {
+        changed(false);
+    }
+}
+
+/// Whether an attachment here is this one on the server.
+pub fn is_used(remote_id: &str, account: &str) -> bool {
+    with(|s| s.resources.values().any(|r| r.account_key == account && r.remote_id.as_deref() == Some(remote_id)))
 }
 
 #[cfg(test)]

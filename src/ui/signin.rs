@@ -79,6 +79,15 @@ pub fn page(win: &Window, adding: bool) -> adw::NavigationPage {
     mode.append(&tok_tab);
     crate::ui::fit::button(pw_tab.upcast_ref());
     crate::ui::fit::button(tok_tab.upcast_ref());
+    for b in [&pw_tab, &tok_tab] {
+        let Some(l) = b.child().and_downcast::<gtk::Label>() else { continue };
+        let b = b.downgrade();
+        crate::ui::fit::when_sized(&l, move |l, width| {
+            let Some(b) = b.upgrade() else { return };
+            let natural = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).1;
+            word_fits(l, (width - 48) / 2 - (natural(b.upcast_ref()) - natural(l.upcast_ref())));
+        });
+    }
     col.append(&mode);
 
     let creds = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();

@@ -366,12 +366,17 @@ impl Repo {
             let keep: HashSet<&str> = res.iter().map(|r| r.identifier.as_str()).collect();
             let out: Vec<ResourceEntity> = db::memo_resources(id, &self.account_key).into_iter().filter(|r| !keep.contains(r.identifier.as_str())).collect();
             db::taken_out(id, out.iter().filter_map(|r| r.remote_id.clone()));
+            // (What the server has of this memo goes when it gets the memo without it.)
+            let mut sent = false;
             for r in out {
+                sent |= db::take_out(&r, false);
                 delete_local_file(&r);
-                db::delete_resource(&r.identifier);
             }
             for r in res {
                 db::attach_resource(r, id, &self.account_key);
+            }
+            if sent {
+                self.enqueue_deletes();
             }
         }
         self.refresh_unsynced();
@@ -464,9 +469,8 @@ impl Repo {
 
     pub fn delete_resource(&self, id: &str) {
         let Some(r) = db::get_resource(id, &self.account_key) else { return };
-        let asked = db::sent(id);
+        let waits = db::take_out(&r, true);
         delete_local_file(&r);
-        db::delete_resource(&r.identifier);
         if let Some(mid) = r.memo_id.as_deref().filter(|m| !m.is_empty()) {
             if let Some(memo) = db::get_memo(mid, &self.account_key) {
                 let mut m = memo.clone();
@@ -476,21 +480,8 @@ impl Repo {
                 db::taken_out(mid, r.remote_id.clone());
             }
         }
-        if let Some(rid) = r.remote_id.clone() {
-            self.enqueue(t("Couldn't delete an attachment on the server"), move |me| {
-                Box::pin(async move { me.try_remote(me.remote.delete_resource(&rid).await) })
-            });
-        } else if let Some(s) = asked {
-            // Sent, but the answer never came: the server may have it all the same.
-            self.enqueue(t("Couldn't delete an attachment on the server"), move |me| {
-                Box::pin(async move {
-                    match me.remote.made_file(&s.id).await {
-                        Ok(Some(x)) => me.try_remote(me.remote.delete_resource(&x.remote_id).await),
-                        Ok(None) => true,
-                        Err(e) => me.try_remote::<()>(Err(e)),
-                    }
-                })
-            });
+        if waits {
+            self.enqueue_deletes();
         }
         if let Some(mid) = r.memo_id.as_deref().filter(|m| !m.is_empty()) {
             self.enqueue_push_memo(mid);
@@ -554,6 +545,10 @@ impl Repo {
         };
         *self.user.lock().unwrap() = user.clone();
         crate::data::accounts::on_user_synced(&self.account_key, &user);
+        // (When that fails again it was said before, and the memos sync all the same.)
+        if !self.delete_taken_out().await {
+            self.consume_error();
+        }
 
         let (normal, archived) = futures_util::join!(self.remote.list_memos(), self.remote.list_archived_memos());
         let mut remote_memos = normal?;
@@ -1046,9 +1041,57 @@ impl Repo {
         let kept = db::record_upload(&r.identifier, &self.account_key, &done.remote_id, &done.uri);
         if kept.is_none() && !self.closed.load(Ordering::SeqCst) {
             // Thrown away here while it went up.
-            self.try_remote(self.remote.delete_resource(&done.remote_id).await);
+            db::must_delete(&done.remote_id, &self.account_key);
+            self.delete_taken_out().await;
         }
         kept
+    }
+
+    fn enqueue_deletes(&self) {
+        self.enqueue(t("Couldn't delete an attachment on the server"), |me| Box::pin(async move { me.delete_taken_out().await }));
+    }
+
+    /// Deletes the attachments on the server that were taken out here, also ones that were sent without an answer.
+    /// What the server couldn't be told now is tried again with the next sync. False when something is left.
+    async fn delete_taken_out(&self) -> bool {
+        let mut all = true;
+        for (id, sent) in db::to_delete(&self.account_key) {
+            if self.closed.load(Ordering::SeqCst) {
+                return false;
+            }
+            match self.delete_on_server(&id, sent).await {
+                Ok(()) => db::deleted(&id),
+                Err(e) => {
+                    all = false;
+                    // (Without an answer the others don't get one either.)
+                    let answered = matches!(e, ApiError::Api { .. });
+                    self.try_remote::<()>(Err(e));
+                    if !answered {
+                        break;
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    async fn delete_on_server(&self, id: &str, sent: bool) -> Result<(), ApiError> {
+        let remote_id = if sent {
+            match self.remote.made_file(id).await? {
+                Some(x) => x.remote_id,
+                None => return Ok(()),
+            }
+        } else {
+            id.to_string()
+        };
+        if db::is_used(&remote_id, &self.account_key) {
+            return Ok(());
+        }
+        match self.remote.delete_resource(&remote_id).await {
+            // It wasn't there any more: that was what it should become.
+            Err(ApiError::Api { .. }) if self.remote.file_is_gone(&remote_id).await.unwrap_or(false) => Ok(()),
+            r => r,
+        }
     }
 
     /// Writes [rm] over the local row. With [expected] it only writes if the row still has that
