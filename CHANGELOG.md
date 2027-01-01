@@ -4,6 +4,17 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.39 (2027-01-01)
+
+**Files you take out are gone from the server too.** When you took a file out of a memo while the server couldn't be reached, or right after it was sent and no answer came, it stayed on the server for good. MemoCtrl now remembers it and deletes it at the next sync, also after the app was closed.
+
+**With large text**
+- The question "Keep this as a draft?" shows its buttons whole; in French one was cut off
+- The title of the editor and the words "Password" and "Access token" on the sign-in page fit, in every language
+- A long message at the bottom keeps its first and last line. In German, French and Dutch, long words in messages are split where they should be
+
+Seen on a PC with the phone's system and a made-up server: a file taken out while the server was away, the app closed, and the server back: deleted once, the other files untouched; the same after a lost answer; a server that refuses to delete: the memos still synced, without a message at every sync; the saved memos opened by this version and the one before, both ways; the question, the sign-in page and the editor in German, French and Dutch with larger text; 24 pages in German and French on a screen of 360 points; 400 starts, half of them on one processor core and half of them with the app lock on. On a Fairphone 6: the update from the version before with a PIN, a wrong and the right PIN, and five locked starts. Not seen on the phone itself: taking a file out while the server is away.
+
 ## v1.0.38 (2027-01-01)
 
 **Pictures**
