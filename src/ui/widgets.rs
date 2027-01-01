@@ -28,7 +28,17 @@ pub fn hbox(spacing: i32) -> gtk::Box {
 /// A page's scrolling column, clamped to a readable width, with room for the tab bar.
 pub fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     let clamp = adw::Clamp::builder().maximum_size(640).child(child).build();
-    gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build()
+    let sc = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build();
+    whole(&sc);
+    sc
+}
+
+/// What scrolls gets the height it wants. (GTK gives it the least it can do with, and a picture can do with
+/// none: on a page longer than the screen pictures had no height at all.)
+pub fn whole(sc: &gtk::ScrolledWindow) {
+    if let Some(v) = sc.child().and_downcast::<gtk::Viewport>() {
+        v.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
+    }
 }
 
 pub fn column() -> gtk::Box {

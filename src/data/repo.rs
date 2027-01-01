@@ -464,6 +464,7 @@ impl Repo {
 
     pub fn delete_resource(&self, id: &str) {
         let Some(r) = db::get_resource(id, &self.account_key) else { return };
+        let asked = db::sent(id);
         delete_local_file(&r);
         db::delete_resource(&r.identifier);
         if let Some(mid) = r.memo_id.as_deref().filter(|m| !m.is_empty()) {
@@ -478,6 +479,17 @@ impl Repo {
         if let Some(rid) = r.remote_id.clone() {
             self.enqueue(t("Couldn't delete an attachment on the server"), move |me| {
                 Box::pin(async move { me.try_remote(me.remote.delete_resource(&rid).await) })
+            });
+        } else if let Some(s) = asked {
+            // Sent, but the answer never came: the server may have it all the same.
+            self.enqueue(t("Couldn't delete an attachment on the server"), move |me| {
+                Box::pin(async move {
+                    match me.remote.made_file(&s.id).await {
+                        Ok(Some(x)) => me.try_remote(me.remote.delete_resource(&x.remote_id).await),
+                        Ok(None) => true,
+                        Err(e) => me.try_remote::<()>(Err(e)),
+                    }
+                })
             });
         }
         if let Some(mid) = r.memo_id.as_deref().filter(|m| !m.is_empty()) {
@@ -1031,7 +1043,12 @@ impl Repo {
             return None;
         }
         db::forget_sent(&r.identifier);
-        db::record_upload(&r.identifier, &self.account_key, &done.remote_id, &done.uri)
+        let kept = db::record_upload(&r.identifier, &self.account_key, &done.remote_id, &done.uri);
+        if kept.is_none() && !self.closed.load(Ordering::SeqCst) {
+            // Thrown away here while it went up.
+            self.try_remote(self.remote.delete_resource(&done.remote_id).await);
+        }
+        kept
     }
 
     /// Writes [rm] over the local row. With [expected] it only writes if the row still has that
@@ -1210,6 +1227,13 @@ impl Repo {
         self.create_memo(text, visibility, &here, false, location, None, false, false)
     }
 
+    /// The files of a draft that are still there and in no memo yet.
+    pub fn draft_files(&self, ids: &[String]) -> Vec<ResourceEntity> {
+        let mut files: Vec<_> = ids.iter().filter_map(|id| db::get_resource(id, &self.account_key)).collect();
+        files.retain(|r| r.memo_id.is_none() && (r.remote_id.is_some() || existing_local_file(r).is_some()));
+        files
+    }
+
     /// Changes to [m] that the app lock kept aside, before the memo goes.
     fn keep_draft(&self, m: &MemoEntity) {
         let key = prefs::edit_key(&self.account_key, &m.identifier);
@@ -1218,8 +1242,7 @@ impl Repo {
             return;
         }
         // (They belong to no memo yet, so the ones already on the server go along too.)
-        let mut files: Vec<_> = d.files.iter().filter_map(|id| db::get_resource(id, &self.account_key)).collect();
-        files.retain(|r| r.memo_id.is_none() && (r.remote_id.is_some() || existing_local_file(r).is_some()));
+        let files = self.draft_files(&d.files);
         if !d.content.trim().is_empty() || !files.is_empty() {
             self.create_memo(&d.content, m.visibility, &files, false, d.location, None, false, false);
             prefs::clear_draft(&key);

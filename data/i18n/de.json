@@ -151,7 +151,7 @@
 "Importing memos": "Memos werden importiert",
 "Include archived memos": "Archivierte Memos einbeziehen",
 "It may have been deleted.": "Es wurde vielleicht gelöscht.",
-"It opens again next time you write a new memo. Pictures and files aren't kept in drafts.": "Er öffnet sich wieder, wenn du das nächste Mal ein neues Memo schreibst. Bilder und Dateien werden in Entwürfen nicht behalten.",
+"It opens again, with its pictures and files, next time you write a new memo.": "Er öffnet sich mit seinen Bildern und Dateien wieder, wenn du das nächste Mal ein neues Memo schreibst.",
 "It's removed from your server too. This can't be undone.": "Es wird auch von deinem Server entfernt. Das lässt sich nicht rückgängig machen.",
 "Italic": "Kursiv",
 "Keep draft": "Entwurf behalten",

@@ -35,7 +35,8 @@ Everything MemoCtrl for Android does, on a Linux phone:
   who can see the memo; Ctrl+Enter posts
 - **Markdown** the way Memos shows it, with tappable tasks and #tags, links, code, quotes, tables and
   pictures (pictures from other websites only after you allow that)
-- **Drafts** for unposted memos, or **autosave** while you type; unsaved edits survive the app lock
+- **Drafts** for unposted memos, with their pictures and files, or **autosave** while you type;
+  unsaved edits survive the app lock
 - **Pin, edit, share, copy, archive and delete** memos; open a memo in the editor with a tap, a
   double-tap or a long press if you like
 - **Tags** with the number of memos, tags and days, a heatmap of the days you wrote, and every tag;

@@ -32,8 +32,9 @@ pub fn image_grid(images: &[ResourceEntity], server: Option<&str>, on_remove: Op
     let viewable: Vec<String> = images.iter().zip(&blocked).filter(|(_, b)| !**b).map(|(r, _)| r.display_uri().to_string()).collect();
     let grid = gtk::Grid::builder().column_spacing(4).row_spacing(4).column_homogeneous(true).build();
     for (i, r) in images.iter().enumerate() {
-        let cell = gtk::Overlay::new();
-        let frame = gtk::AspectFrame::builder().ratio(1.0).obey_child(false).hexpand(true).build();
+        // A square as wide as its column, whatever the picture's shape is and before it's loaded.
+        let square = gtk::Picture::builder().paintable(&gdk::Paintable::new_empty(360, 360)).can_shrink(true).hexpand(true).accessible_role(gtk::AccessibleRole::Presentation).build();
+        let cell = gtk::Overlay::builder().child(&square).build();
         if blocked[i] {
             let host = reqwest::Url::parse(r.display_uri()).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or(r.display_uri().to_string());
             let b = vbox(4);
@@ -54,7 +55,8 @@ pub fn image_grid(images: &[ResourceEntity], server: Option<&str>, on_remove: Op
             let btn = gtk::Button::builder().child(&b).css_classes(["flat", "thumb-link"]).build();
             let u = r.display_uri().to_string();
             btn.connect_clicked(move |b| open_link(b, &u));
-            frame.set_child(Some(&btn));
+            cell.add_overlay(&btn);
+            cell.set_measure_overlay(&btn, true);
         } else {
             let pic = gtk::Picture::builder().content_fit(gtk::ContentFit::Cover).can_shrink(true).css_classes(["thumb"]).build();
             pic.set_overflow(gtk::Overflow::Hidden);
@@ -68,9 +70,8 @@ pub fn image_grid(images: &[ResourceEntity], server: Option<&str>, on_remove: Op
                 }
             });
             pic.add_controller(click);
-            frame.set_child(Some(&pic));
+            cell.add_overlay(&pic);
         }
-        cell.set_child(Some(&frame));
         if let Some(rm) = on_remove.clone() {
             let b = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["thumb-remove"]).halign(gtk::Align::End).valign(gtk::Align::Start).tooltip_text(f("Remove {name}", &[("name", &r.filename)])).build();
             let rr = r.clone();

@@ -355,7 +355,7 @@ impl State {
         } else if self.has_changes() {
             match &self.memo_id {
                 Some(id) if self.repo.get_memo(id).is_none() => self.keep_as_new(),
-                _ => prefs::save_draft(&self.draft_key(), &self.draft_with_files()),
+                _ => prefs::save_draft(&self.draft_key(), &self.draft()),
             }
         }
         if let Some(add) = self.voice.take() {
@@ -376,17 +376,14 @@ impl State {
     }
     fn draft(&self) -> prefs::Draft {
         let from = self.memo_id.as_ref().and_then(|_| self.seen.borrow().as_ref().map(|s| s.content.clone()));
-        prefs::Draft { content: self.text(), location: self.location.borrow().clone(), from, files: vec![] }
-    }
-    /// The same with what was added here (not for the draft you keep yourself: that says it has no files).
-    fn draft_with_files(&self) -> prefs::Draft {
+        // (With what was added here.)
         let before: Vec<String> = self.baseline.borrow().as_ref().map(|b| b.resources.iter().map(|r| r.identifier.clone()).collect()).unwrap_or_default();
         let files = self.resources.borrow().iter().map(|r| r.identifier.clone()).filter(|id| !before.contains(id)).collect();
-        prefs::Draft { files, ..self.draft() }
+        prefs::Draft { content: self.text(), location: self.location.borrow().clone(), from, files }
     }
     /// The files of a draft are there again.
     fn take_files(&self, ids: &[String]) {
-        for r in ids.iter().filter_map(|id| crate::data::db::get_resource(id, &self.account_key)) {
+        for r in self.repo.draft_files(ids) {
             if let Some(s) = self.seen.borrow_mut().as_mut() {
                 s.files.push(r.identifier.clone());
             }
@@ -711,7 +708,7 @@ pub fn open(win: &Window, start: Start) {
                 if st.autosave && st.dirty.get() {
                     st.flush_autosave();
                 } else if !st.autosave && st.uses_draft {
-                    prefs::save_draft(&st.account_key, &st.draft_with_files());
+                    prefs::save_draft(&st.account_key, &st.draft());
                 }
             } else if st.camera_since.get() > 0 {
                 pick_up_photos(&st);
@@ -1142,7 +1139,7 @@ fn exit(st: &Rc<State>) {
     let (title, body, keep_label) = if is_edit {
         (t("Save your changes?"), t("You changed this memo. Save the changes before closing?"), t("Save"))
     } else if st.uses_draft {
-        (t("Keep this as a draft?"), t("It opens again next time you write a new memo. Pictures and files aren't kept in drafts."), t("Keep draft"))
+        (t("Keep this as a draft?"), t("It opens again, with its pictures and files, next time you write a new memo."), t("Keep draft"))
     } else {
         (t("Post this memo?"), t("You haven't posted it yet."), t("Post"))
     };
@@ -1294,7 +1291,7 @@ async fn record(st: &Rc<State>) {
                     // (Deleted elsewhere meanwhile: with other changes it is a new memo already, and the sound in it.)
                     let gone = st.memo_id.as_ref().is_some_and(|id| st.repo.get_memo(id).is_none());
                     if !gone {
-                        prefs::save_draft(&st.draft_key(), &st.draft_with_files());
+                        prefs::save_draft(&st.draft_key(), &st.draft());
                     } else if *st.autosave_id.borrow() == st.memo_id {
                         st.keep_as_new();
                     }

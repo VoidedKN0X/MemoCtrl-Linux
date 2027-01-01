@@ -264,7 +264,7 @@ pub fn release() {
 }
 
 fn sorted_timeline(mut v: Vec<MemoEntity>) -> Vec<MemoEntity> {
-    v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.date.cmp(&a.date)));
+    v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.date.cmp(&a.date)).then_with(|| a.identifier.cmp(&b.identifier)));
     v
 }
 
@@ -275,7 +275,7 @@ pub fn all_memos(account: &str) -> Vec<MemoEntity> {
 
 pub fn archived_memos(account: &str) -> Vec<MemoEntity> {
     let mut v: Vec<MemoEntity> = with(|s| s.memos.values().filter(|m| m.account_key == account && m.archived && !m.is_deleted).cloned().collect());
-    v.sort_by(|a, b| b.date.cmp(&a.date));
+    v.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.identifier.cmp(&b.identifier)));
     v
 }
 
@@ -552,9 +552,14 @@ pub fn delete_account(account: &str) {
     changed(true);
 }
 
+/// Files added in the same second keep one order too.
+fn by_date(a: &ResourceEntity, b: &ResourceEntity) -> std::cmp::Ordering {
+    a.date.cmp(&b.date).then_with(|| a.filename.cmp(&b.filename)).then_with(|| a.identifier.cmp(&b.identifier))
+}
+
 pub fn memo_resources(memo_id: &str, account: &str) -> Vec<ResourceEntity> {
     let mut v: Vec<ResourceEntity> = with(|s| s.resources.values().filter(|r| r.account_key == account && r.memo_id.as_deref() == Some(memo_id)).cloned().collect());
-    v.sort_by_key(|r| r.date);
+    v.sort_by(by_date);
     v
 }
 
@@ -568,14 +573,14 @@ pub fn resources_by_memo(account: &str) -> HashMap<String, Vec<ResourceEntity>> 
         }
     });
     for v in out.values_mut() {
-        v.sort_by_key(|r| r.date);
+        v.sort_by(by_date);
     }
     out
 }
 
 pub fn all_resources(account: &str) -> Vec<ResourceEntity> {
     let mut v: Vec<ResourceEntity> = with(|s| s.resources.values().filter(|r| r.account_key == account).cloned().collect());
-    v.sort_by(|a, b| b.date.cmp(&a.date));
+    v.sort_by(|a, b| by_date(b, a));
     v
 }
 

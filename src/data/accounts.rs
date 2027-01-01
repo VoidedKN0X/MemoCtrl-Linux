@@ -822,10 +822,10 @@ pub async fn move_local_memos(local_key: &str, target_key: &str) -> usize {
     }
     let tk = target.key();
     let moved = db::move_account(&local.key(), &tk, |u| files::copy_to_account(u, &tk));
-    // An unposted memo goes along as the server account's draft, unless that one has a draft already.
+    // An unposted memo goes along as the server account's draft, after the one that is there already.
     let d = prefs::draft(&local.key());
-    if !d.is_empty() && prefs::draft(&tk).content.is_empty() {
-        prefs::save_draft(&tk, &d);
+    if !d.is_empty() {
+        prefs::save_draft(&tk, &prefs::draft(&tk).and(d));
     }
     prefs::clear_draft(&local.key());
     let still: Vec<String> = db::all_resources(&tk).into_iter().flat_map(|r| [Some(r.uri), r.local_uri]).flatten().collect();

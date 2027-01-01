@@ -464,6 +464,7 @@ impl MemoList {
         wrap.append(&footer);
         let clamp = adw::Clamp::builder().maximum_size(720).child(&wrap).build();
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&clamp).build();
+        crate::ui::widgets::whole(&scroller);
         let me = Rc::new(MemoList { scroller, list, footer, cards: RefCell::new(HashMap::new()), shown: Cell::new(PAGE), memos: RefCell::new(vec![]), win: win.clone() });
         let weak = Rc::downgrade(&me);
         me.scroller.connect_edge_reached(move |_, pos| {

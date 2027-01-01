@@ -166,7 +166,7 @@ pub struct Draft {
     /// The text of the memo these changes were made in (not for a new memo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
-    /// What was added to it (ids), when the app lock or the end of the app came in between.
+    /// What was added to it (ids).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
 }
@@ -174,6 +174,11 @@ pub struct Draft {
 impl Draft {
     pub fn is_empty(&self) -> bool {
         self.content.is_empty() && self.location.is_none() && self.files.is_empty()
+    }
+    /// Both in one: nothing of either is lost.
+    pub fn and(self, other: Draft) -> Draft {
+        let content = [self.content, other.content].into_iter().filter(|c| !c.trim().is_empty()).collect::<Vec<_>>().join("\n\n");
+        Draft { content, location: self.location.or(other.location), from: self.from, files: self.files.into_iter().chain(other.files).collect() }
     }
 }
 

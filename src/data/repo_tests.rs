@@ -194,6 +194,7 @@ fn serve(c: TcpStream, s: &S) -> Option<()> {
         }
         ("DELETE", p) => {
             g.memos.retain(|m| m["name"] != p);
+            g.files.retain(|f| f["name"] != p);
             json!({})
         }
         _ => {
@@ -597,6 +598,79 @@ fn changes_kept_aside_outlive_their_memo() {
     assert!(prefs::draft(&key).content.is_empty());
     assert!(sync(&r));
     assert_eq!((texts(&s), here(&r)), (vec!["Buy bread and milk".to_string()], vec!["Buy bread and milk".to_string()]));
+}
+
+fn until(what: &str, f: impl Fn() -> bool) {
+    let started = std::time::Instant::now();
+    while !f() {
+        assert!(started.elapsed().as_secs() < 60, "{what}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A draft keeps its files; posted, each is on the server once, and thrown away, none is.
+#[test]
+fn a_draft_keeps_its_files() {
+    let (s, r) = start();
+    let f = std::env::temp_dir().join(format!("memoctrl-draft-{}.ogg", uuid()));
+    std::fs::write(&f, b"OggS").unwrap();
+    let add = |name: &str| r.create_resource(name, Some("audio/ogg"), &f, None).unwrap().identifier;
+    let on_server = || s.lock().unwrap().files.len();
+    let files = vec![add("One.ogg"), add("Two.ogg")];
+    prefs::save_draft(&r.account_key, &prefs::Draft { content: "Bread".into(), files: files.clone(), ..Default::default() });
+    // Opened again: both are there, and posted they go along.
+    let d = prefs::draft(&r.account_key);
+    let again = r.draft_files(&d.files);
+    assert_eq!(again.iter().map(|x| x.identifier.clone()).collect::<Vec<_>>(), files);
+    let m = r.create_memo(&d.content, Visibility::Private, &again, false, None, None, false, false);
+    prefs::clear_draft(&r.account_key);
+    until("posted", || r.get_memo(&m.identifier).is_some_and(|m| !m.needs_sync));
+    assert!(sync(&r));
+    {
+        let g = s.lock().unwrap();
+        assert_eq!((g.files.len(), g.memos.len(), g.memos[0]["attachments"].as_array().unwrap().len()), (2, 1, 2));
+    }
+    // In a memo now: no draft's any more.
+    assert!(r.draft_files(&files).is_empty());
+    // Thrown away once it's on the server, and while it's still going there.
+    let third = add("Three.ogg");
+    until("uploaded", || db::get_resource(&third, &r.account_key).unwrap().remote_id.is_some());
+    assert_eq!(on_server(), 3);
+    r.delete_resource(&third);
+    until("deleted", || on_server() == 2);
+    for _ in 0..20 {
+        r.delete_resource(&add("Four.ogg"));
+    }
+    assert!(sync(&r));
+    until("none left", || on_server() == 2 && !r.status().syncing);
+    // Sent, but the answer got lost.
+    s.lock().unwrap().lose_file = 1;
+    let fifth = add("Five.ogg");
+    until("lost", || s.lock().unwrap().lose_file == 0 && !r.status().syncing);
+    assert_eq!((on_server(), db::get_resource(&fifth, &r.account_key).unwrap().remote_id), (3, None));
+    r.delete_resource(&fifth);
+    until("deleted too", || on_server() == 2);
+    let _ = std::fs::remove_file(&f);
+}
+
+/// The server gives whole seconds: files of the same one don't change places each time.
+#[test]
+fn files_of_the_same_second_keep_their_order() {
+    let (_s, r) = start();
+    let id = note(&r, "Walk");
+    for n in [3, 1, 5, 2, 4] {
+        db::insert_resource(&ResourceEntity { identifier: uuid(), remote_id: None, account_key: r.account_key.clone(), date: 1000, filename: format!("{n}.jpg"), uri: String::new(), local_uri: None, mime_type: None, memo_id: Some(id.clone()) });
+    }
+    let names: Vec<String> = db::memo_resources(&id, &r.account_key).into_iter().map(|x| x.filename).collect();
+    assert_eq!(names, ["1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg"]);
+}
+
+#[test]
+fn two_drafts_become_one() {
+    let d = |c: &str, files: &[&str]| prefs::Draft { content: c.into(), files: files.iter().map(|x| x.to_string()).collect(), ..Default::default() };
+    assert_eq!(d("a", &["1"]).and(d("b", &["2"])), d("a\n\nb", &["1", "2"]));
+    assert_eq!(d("", &["1"]).and(d("b", &[])), d("b", &["1"]));
+    assert_eq!(d("", &[]).and(d("b", &["2"])), d("b", &["2"]));
 }
 
 /// The same with a file that was added to it: it goes along.
