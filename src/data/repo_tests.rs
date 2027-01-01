@@ -599,6 +599,51 @@ fn changes_kept_aside_outlive_their_memo() {
     assert_eq!((texts(&s), here(&r)), (vec!["Buy bread and milk".to_string()], vec!["Buy bread and milk".to_string()]));
 }
 
+/// The same with a file that was added to it: it goes along.
+#[test]
+fn a_file_kept_aside_outlives_its_memo() {
+    let (s, r) = start();
+    let id = note(&r, "Buy bread");
+    assert!(sync(&r));
+    let f = std::env::temp_dir().join(format!("memoctrl-aside-{}.ogg", uuid()));
+    std::fs::write(&f, b"OggS").unwrap();
+    // One is on the server already (the upload starts as soon as a file is added), one perhaps not yet.
+    let first = r.create_resource("Voice.ogg", Some("audio/ogg"), &f, None).unwrap().identifier;
+    let started = std::time::Instant::now();
+    while db::get_resource(&first, &r.account_key).unwrap().remote_id.is_none() {
+        assert!(started.elapsed().as_secs() < 60);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let second = r.create_resource("List.ogg", Some("audio/ogg"), &f, None).unwrap().identifier;
+    let _ = std::fs::remove_file(&f);
+    let key = prefs::edit_key(&r.account_key, &id);
+    let d = prefs::Draft { content: "Buy bread and milk".into(), files: vec![first.clone(), second.clone()], ..Default::default() };
+    prefs::save_draft(&key, &d);
+    assert_eq!(prefs::draft(&key), d);
+    s.lock().unwrap().memos.clear();
+    assert!(sync(&r));
+    assert_eq!(here(&r), ["Buy bread and milk"]);
+    for x in [first, second] {
+        let new = db::get_resource(&x, &r.account_key).and_then(|x| x.memo_id).unwrap();
+        assert_eq!(r.get_memo(&new).unwrap().content, "Buy bread and milk");
+    }
+    // A memo that is only a file.
+    let id = note(&r, "");
+    assert!(sync(&r));
+    std::fs::write(&f, b"OggS").unwrap();
+    let third = r.create_resource("Third.ogg", Some("audio/ogg"), &f, None).unwrap().identifier;
+    let _ = std::fs::remove_file(&f);
+    prefs::save_draft(&prefs::edit_key(&r.account_key, &id), &prefs::Draft { files: vec![third.clone()], ..Default::default() });
+    s.lock().unwrap().memos.clear();
+    assert!(sync(&r));
+    assert!(db::get_resource(&third, &r.account_key).unwrap().memo_id.is_some_and(|m| m != id));
+    // Only a file, no text: that is no empty draft.
+    prefs::save_draft(&key, &prefs::Draft { files: vec!["x".into()], ..Default::default() });
+    assert!(!prefs::draft(&key).is_empty());
+    prefs::clear_draft(&key);
+    assert!(prefs::draft(&key).is_empty());
+}
+
 /// A photo added to a memo that is deleted elsewhere before it's uploaded: it isn't on the server, so the memo
 /// is sent as a new one, with it.
 #[test]

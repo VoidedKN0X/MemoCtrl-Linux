@@ -824,7 +824,7 @@ pub async fn move_local_memos(local_key: &str, target_key: &str) -> usize {
     let moved = db::move_account(&local.key(), &tk, |u| files::copy_to_account(u, &tk));
     // An unposted memo goes along as the server account's draft, unless that one has a draft already.
     let d = prefs::draft(&local.key());
-    if (!d.content.is_empty() || d.location.is_some()) && prefs::draft(&tk).content.is_empty() {
+    if !d.is_empty() && prefs::draft(&tk).content.is_empty() {
         prefs::save_draft(&tk, &d);
     }
     prefs::clear_draft(&local.key());

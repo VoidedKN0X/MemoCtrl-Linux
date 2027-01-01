@@ -166,6 +166,15 @@ pub struct Draft {
     /// The text of the memo these changes were made in (not for a new memo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// What was added to it (ids), when the app lock or the end of the app came in between.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+impl Draft {
+    pub fn is_empty(&self) -> bool {
+        self.content.is_empty() && self.location.is_none() && self.files.is_empty()
+    }
 }
 
 fn drafts_path() -> PathBuf {
@@ -195,7 +204,7 @@ pub fn draft(key: &str) -> Draft {
 
 pub fn save_draft(key: &str, d: &Draft) {
     let mut all = drafts();
-    if d.content.is_empty() && d.location.is_none() {
+    if d.is_empty() {
         all.remove(&crate::util::short_hash(key));
     } else {
         all.insert(crate::util::short_hash(key), d.clone());

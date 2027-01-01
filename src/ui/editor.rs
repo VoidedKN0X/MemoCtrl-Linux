@@ -215,6 +215,12 @@ struct State {
     dirty: Cell<bool>,
     exiting: Cell<bool>,
     busy: Cell<bool>,
+    /// The microphone is being opened, or recording.
+    mic: Cell<bool>,
+    /// "Back" came while the end of a recording was still being written; it's done afterwards.
+    leave: Cell<bool>,
+    /// While a recording is open: adds it, when the app lock closes this editor.
+    voice: RefCell<Option<Box<dyn FnOnce()>>>,
     initialized: Cell<bool>,
     applying: Cell<bool>,
     attachments: gtk::Box,
@@ -349,8 +355,11 @@ impl State {
         } else if self.has_changes() {
             match &self.memo_id {
                 Some(id) if self.repo.get_memo(id).is_none() => self.keep_as_new(),
-                _ => prefs::save_draft(&self.draft_key(), &self.draft()),
+                _ => prefs::save_draft(&self.draft_key(), &self.draft_with_files()),
             }
+        }
+        if let Some(add) = self.voice.take() {
+            add();
         }
     }
     fn flush_autosave(&self) {
@@ -367,7 +376,22 @@ impl State {
     }
     fn draft(&self) -> prefs::Draft {
         let from = self.memo_id.as_ref().and_then(|_| self.seen.borrow().as_ref().map(|s| s.content.clone()));
-        prefs::Draft { content: self.text(), location: self.location.borrow().clone(), from }
+        prefs::Draft { content: self.text(), location: self.location.borrow().clone(), from, files: vec![] }
+    }
+    /// The same with what was added here (not for the draft you keep yourself: that says it has no files).
+    fn draft_with_files(&self) -> prefs::Draft {
+        let before: Vec<String> = self.baseline.borrow().as_ref().map(|b| b.resources.iter().map(|r| r.identifier.clone()).collect()).unwrap_or_default();
+        let files = self.resources.borrow().iter().map(|r| r.identifier.clone()).filter(|id| !before.contains(id)).collect();
+        prefs::Draft { files, ..self.draft() }
+    }
+    /// The files of a draft are there again.
+    fn take_files(&self, ids: &[String]) {
+        for r in ids.iter().filter_map(|id| crate::data::db::get_resource(id, &self.account_key)) {
+            if let Some(s) = self.seen.borrow_mut().as_mut() {
+                s.files.push(r.identifier.clone());
+            }
+            self.resources.borrow_mut().push(r);
+        }
     }
     fn changed(self: &Rc<Self>) {
         self.update_post();
@@ -436,6 +460,9 @@ pub fn open(win: &Window, start: Start) {
         dirty: Cell::new(false),
         exiting: Cell::new(false),
         busy: Cell::new(false),
+        mic: Cell::new(false),
+        leave: Cell::new(false),
+        voice: RefCell::new(None),
         initialized: Cell::new(false),
         applying: Cell::new(false),
         attachments: vbox(10),
@@ -684,7 +711,7 @@ pub fn open(win: &Window, start: Start) {
                 if st.autosave && st.dirty.get() {
                     st.flush_autosave();
                 } else if !st.autosave && st.uses_draft {
-                    prefs::save_draft(&st.account_key, &st.draft());
+                    prefs::save_draft(&st.account_key, &st.draft_with_files());
                 }
             } else if st.camera_since.get() > 0 {
                 pick_up_photos(&st);
@@ -724,9 +751,10 @@ pub fn open(win: &Window, start: Start) {
             buffer.set_text(&m.content);
             // Changes kept when the app lock closed this editor last time.
             let kept = prefs::draft(&st.draft_key());
-            if !kept.content.is_empty() {
+            if !kept.is_empty() {
                 buffer.set_text(&kept.content);
                 st.location.replace(kept.location);
+                st.take_files(&kept.files);
                 if let (Some(from), Some(s)) = (kept.from, st.seen.borrow_mut().as_mut()) {
                     s.content = from;
                 }
@@ -745,6 +773,7 @@ pub fn open(win: &Window, start: Start) {
                 let d = prefs::draft(&st.account_key);
                 buffer.set_text(&d.content);
                 st.location.replace(d.location);
+                st.take_files(&d.files);
             }
         }
     }
@@ -1075,6 +1104,10 @@ fn exit(st: &Rc<State>) {
     if st.exiting.get() {
         return;
     }
+    if st.busy.get() {
+        st.leave.set(true);
+        return;
+    }
     if st.autosave {
         if let Some(id) = st.autosave_timer.borrow_mut().take() {
             id.remove();
@@ -1138,6 +1171,29 @@ fn exit(st: &Rc<State>) {
 /// only used while this dialog shows "Recording"; leaving MemoCtrl stops the recording and keeps what
 /// was said until then.
 fn voice_dialog(st: &Rc<State>) {
+    if st.busy.get() || st.mic.replace(true) {
+        return;
+    }
+    let st = st.clone();
+    rt::spawn_local(async move {
+        record(&st).await;
+        st.mic.set(false);
+    });
+}
+
+/// Opens the microphone for `file`, or None when it can't be had. (The sound service may take seconds to answer.)
+fn open_mic(source: Option<String>, file: &std::path::Path) -> Option<gst::Pipeline> {
+    gst::init().ok()?;
+    let source = source.or_else(|| crate::ui::mic::source().map(str::to_string))?;
+    let p = gst::parse::launch(&format!("{source} ! audioconvert ! audioresample ! opusenc bitrate=64000 ! oggmux ! filesink buffer-mode=unbuffered location=\"{}\"", file.display().to_string().replace('"', ""))).ok()?.downcast::<gst::Pipeline>().ok()?;
+    if p.set_state(gst::State::Playing).is_err() {
+        crate::ui::mic::finish(&p, false);
+        return None;
+    }
+    Some(p)
+}
+
+async fn record(st: &Rc<State>) {
     let stamp = crate::util::local(crate::util::now_ms()).and_then(|d| d.format("%Y-%m-%d %H.%M.%S").ok()).map(|s| s.to_string()).unwrap_or_default();
     let file = files::cache_dir("camera").join(format!("Voice {stamp}.ogg"));
     let d = adw::AlertDialog::new(Some(t("Recording")), None);
@@ -1155,27 +1211,38 @@ fn voice_dialog(st: &Rc<State>) {
     d.set_can_close(true);
     // For checking the recorder on a device without its microphone: MEMOCTRL_TEST_AUDIO_SRC=audiotestsrc.
     let source = crate::hook!("MEMOCTRL_TEST_AUDIO_SRC").ok().filter(|s| s == "audiotestsrc").map(|s| format!("{s} is-live=true"));
-    let source = gst::init().ok().and_then(|_| source.or_else(|| crate::ui::mic::source().map(str::to_string)));
-    let pipeline = source.and_then(|source| gst::parse::launch(&format!("{source} ! audioconvert ! audioresample ! opusenc bitrate=64000 ! oggmux ! filesink buffer-mode=unbuffered location=\"{}\"", file.display().to_string().replace('"', ""))).ok())
-        .and_then(|p| p.downcast::<gst::Pipeline>().ok());
-    let started = pipeline.as_ref().map(|p| p.set_state(gst::State::Playing).is_ok()).unwrap_or(false);
-    if !started {
-        if let Some(p) = &pipeline {
-            crate::ui::mic::finish(p, false);
+    let to = file.clone();
+    let pipeline = gio::spawn_blocking(move || open_mic(source, &to)).await.ok().flatten();
+    // Left or locked meanwhile: nothing is recorded.
+    let gone = st.exiting.get() || st.busy.get() || !st.win.widget().is_active();
+    let pipeline = match pipeline {
+        Some(p) if !gone => p,
+        p => {
+            let opened = p.is_some();
+            let _ = gio::spawn_blocking(move || {
+                if let Some(p) = p {
+                    crate::ui::mic::finish(&p, false);
+                }
+                let _ = std::fs::remove_file(&file);
+            })
+            .await;
+            if !opened && !gone {
+                info_dialog(st.win.widget(), t("Couldn't record"), t("The microphone couldn't be started. Another app may be using it."));
+            }
+            return;
         }
-        let _ = std::fs::remove_file(&file);
-        info_dialog(st.win.widget(), t("Couldn't record"), t("The microphone couldn't be started. Another app may be using it."));
-        return;
-    }
-    let pipeline = pipeline.unwrap();
+    };
     let begun = std::time::Instant::now();
     let stopped = Rc::new(Cell::new(false));
-    // Ends the recording cleanly so the file is complete.
+    // Ends the recording cleanly so the file is complete; `ending` is done once it is.
+    let ending: Rc<RefCell<Option<gio::JoinHandle<()>>>> = Rc::default();
     let finish = {
-        let p = pipeline.clone();
-        move || crate::ui::mic::finish(&p, true)
+        let (p, ending) = (pipeline.clone(), ending.clone());
+        Rc::new(move || {
+            let p = p.clone();
+            ending.replace(Some(gio::spawn_blocking(move || crate::ui::mic::finish(&p, true))));
+        })
     };
-    let finish = Rc::new(finish);
     {
         let (time, stopped) = (time.clone(), stopped.clone());
         let weak = d.downgrade();
@@ -1202,22 +1269,56 @@ fn voice_dialog(st: &Rc<State>) {
     };
     let handler = RefCell::new(Some(handler));
     let st2 = st.clone();
-    d.connect_response(None, move |_, r| {
-        if let Some(h) = handler.borrow_mut().take() {
-            st2.win.widget().disconnect(h);
-        }
+    let done = Rc::new(move |attach: bool| {
+        let Some(h) = handler.borrow_mut().take() else { return };
+        st2.win.widget().disconnect(h);
         if !stopped.replace(true) {
             finish();
         }
-        let ok = std::fs::metadata(&file).map(|m| m.len() > 0).unwrap_or(false);
-        tracing::debug!("voice: response {r}, size {:?}", std::fs::metadata(&file).map(|m| m.len()));
-        if r == "attach" && ok {
-            upload_all(&st2, vec![file.clone()]);
-        } else if r == "attach" {
-            // (The sound service was there, but no sound ever came: no microphone, or another app keeps it.)
-            info_dialog(st2.win.widget(), t("Couldn't record"), t("The microphone couldn't be started. Another app may be using it."));
-        }
-        let _ = std::fs::remove_file(&file);
+        // (Saving waits until the sound is there.)
+        st2.busy.set(attach);
+        st2.update_post();
+        let (st, file, ending) = (st2.clone(), file.clone(), ending.take());
+        rt::spawn_local(async move {
+            if let Some(e) = ending {
+                let _ = e.await;
+            }
+            let len = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+            tracing::debug!("voice: attach {attach}, size {len}");
+            if attach && len > 0 {
+                upload_all(&st, vec![file.clone()]);
+                // (Closed by the lock: it goes into what is kept.)
+                if st.exiting.get() && st.autosave {
+                    st.autosave_now();
+                } else if st.exiting.get() {
+                    // (Deleted elsewhere meanwhile: with other changes it is a new memo already, and the sound in it.)
+                    let gone = st.memo_id.as_ref().is_some_and(|id| st.repo.get_memo(id).is_none());
+                    if !gone {
+                        prefs::save_draft(&st.draft_key(), &st.draft_with_files());
+                    } else if *st.autosave_id.borrow() == st.memo_id {
+                        st.keep_as_new();
+                    }
+                }
+            } else if attach && len == 0 && !st.exiting.get() {
+                // (The sound service was there, but no sound ever came: no microphone, or another app keeps it.)
+                info_dialog(st.win.widget(), t("Couldn't record"), t("The microphone couldn't be started. Another app may be using it."));
+            }
+            let _ = std::fs::remove_file(&file);
+            if attach {
+                st.busy.set(false);
+                st.update_post();
+                if st.leave.replace(false) {
+                    exit(&st);
+                }
+            }
+        });
+    });
+    let add = done.clone();
+    st.voice.replace(Some(Box::new(move || add(true))));
+    let st2 = st.clone();
+    d.connect_response(None, move |_, r| {
+        st2.voice.take();
+        done(r == "attach");
     });
     d.present(Some(st.win.widget()));
     // For checking on a device: MEMOCTRL_TEST_VOICE=attach stops and attaches after 3 seconds.

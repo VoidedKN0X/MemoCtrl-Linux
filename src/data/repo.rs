@@ -1214,8 +1214,14 @@ impl Repo {
     fn keep_draft(&self, m: &MemoEntity) {
         let key = prefs::edit_key(&self.account_key, &m.identifier);
         let d = prefs::draft(&key);
-        if !m.is_deleted && !d.content.trim().is_empty() {
-            self.keep_as_new(&d.content, m.visibility, &[], d.location);
+        if m.is_deleted || d.is_empty() {
+            return;
+        }
+        // (They belong to no memo yet, so the ones already on the server go along too.)
+        let mut files: Vec<_> = d.files.iter().filter_map(|id| db::get_resource(id, &self.account_key)).collect();
+        files.retain(|r| r.memo_id.is_none() && (r.remote_id.is_some() || existing_local_file(r).is_some()));
+        if !d.content.trim().is_empty() || !files.is_empty() {
+            self.create_memo(&d.content, m.visibility, &files, false, d.location, None, false, false);
             prefs::clear_draft(&key);
         }
     }
