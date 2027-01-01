@@ -4,6 +4,16 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.37 (2027-01-01)
+
+**A recording or file is no longer lost when the app lock comes.** In earlier versions, if the app lock closed MemoCtrl while you were recording a voice memo, the recording was gone. The same happened to pictures and files you had added to a memo that wasn't saved yet. Now they are there again with your text when you open the memo after unlocking. If the memo was deleted on another device meanwhile, text and files become a new memo. What was lost before can't be brought back.
+
+**The microphone.** Opening or closing it can take a moment; MemoCtrl goes on working meanwhile. When you leave the app or it locks in that moment, nothing is recorded.
+
+**Settings saved for the first time are always kept.** Rarely, a file that was read at the very moment it was first saved counted as unreadable until the next start. That was found in a test, never seen in the app.
+
+Seen on a PC with the phone's system, a made-up server and a made-up microphone: the lock while recording in a new memo, in a saved one and in one deleted elsewhere; posting and discarding afterwards; a sound service that is missing, hangs or has no microphone; pages in German and French on a screen of 360 points, also with larger text; starting with the app lock's file cut short, missing and damaged: MemoCtrl stayed locked; 400 starts, half of them on one processor core and half of them with the app lock on. On a Fairphone 6: the update from the version before with a PIN, a wrong and the right PIN, and five locked starts. Not seen on the phone itself: recording.
+
 ## v1.0.36 (2026-12-31)
 
 **Screen readers no longer end the app.** When a memo with a link in it was changed or closed while a screen reader was on, MemoCtrl could end by itself a moment later: GTK entered such a link twice, and the second entry pointed nowhere once the text was gone. It is entered once now. Nothing changes when no screen reader is used.
