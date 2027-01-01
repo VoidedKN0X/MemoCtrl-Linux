@@ -4,6 +4,20 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.38 (2027-01-01)
+
+**Pictures**
+- In the memo list and in an open memo that was longer than the screen, attached pictures had no height, so you didn't see them. Now they are there, each as a square. This was so since the first version
+- The page no longer jumps while pictures load, and a picture that can't be loaded leaves an empty square
+- Files that were added in the same second keep the same order every time
+
+**Drafts**
+- "Keep draft" now keeps the pictures, files and voice memos you added, too. They are there again when you write a new memo, and once you post it each one is on your server once
+- "Move memos to a server" threw away an unposted draft when the server account had a draft as well. Now both become one draft, with the files of both
+- A file you take away again while it is still being sent, or whose answer got lost, no longer stays behind on your server
+
+Seen on a PC with the phone's system, with a made-up server and what it was sent: a draft with a picture and a voice memo, kept, opened again and posted; one whose files were taken away one by one; one thrown away; one that the app lock interrupted; two drafts that became one; the question about the draft in four languages and in twice the text size; pictures of three shapes in the list, in a long memo and on the attachments page; 24 pages in German and French, and attached pictures, on a screen of 360 points; 400 starts. Only in automatic tests: a file taken away while it is being sent, and one whose answer got lost. On a Fairphone 6: the update from the version before with a PIN, a wrong and the right PIN, and five locked starts. Not seen on the phone itself: pictures and drafts
+
 ## v1.0.37 (2027-01-01)
 
 **A recording or file is no longer lost when the app lock comes.** In earlier versions, if the app lock closed MemoCtrl while you were recording a voice memo, the recording was gone. The same happened to pictures and files you had added to a memo that wasn't saved yet. Now they are there again with your text when you open the memo after unlocking. If the memo was deleted on another device meanwhile, text and files become a new memo. What was lost before can't be brought back.
