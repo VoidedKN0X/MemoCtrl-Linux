@@ -4,6 +4,17 @@ What changed in each release of MemoCtrl for Linux, newest first. Every release 
 
 This file follows the release list in the app's AppStream metadata (`data/com.vknxworks.MemoCtrl.metainfo.xml`), which is what GNOME Software shows.
 
+## v1.0.40 (2027-01-02)
+
+**Fixed**
+
+- With the phone on its side and the keyboard open, the text of a memo no longer pushes the buttons out of the window
+- With the phone on its side and the keyboard open there is only a low strip left for the app. The field you type in now stays in sight there in more cases, also with very large text
+- When a server sends the app on for a file to another server, that one is no longer told the address the app came from
+- A newer library for the connection with the phone's keyring, where the app keeps its keys
+
+Tested on a PC with the phone's system and made-up memos: voice memos recorded, attached and discarded, the editor in a low window; 400 starts with and without a PIN. On a Fairphone 6: the update from 1.0.39 with a PIN, a wrong and the right PIN, five starts while locked. Not tried: a real Memos server.
+
 ## v1.0.39 (2027-01-01)
 
 **Files you take out are gone from the server too.** When you took a file out of a memo while the server couldn't be reached, or right after it was sent and no answer came, it stayed on the server for good. MemoCtrl now remembers it and deletes it at the next sync, also after the app was closed.
