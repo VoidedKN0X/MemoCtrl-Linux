@@ -606,6 +606,8 @@ pub fn open(win: &Window, start: Start) {
 
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&header);
+    // (Nor would a page as high as its own scrollbar leave room for the tools.)
+    crate::ui::room::gives(win.widget(), &content);
     tv.set_content(Some(&content));
     let bottom = vbox(0);
     bottom.append(&gtk::Separator::new(gtk::Orientation::Horizontal));

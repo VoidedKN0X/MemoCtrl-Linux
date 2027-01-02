@@ -209,6 +209,8 @@ pub fn set_client_certificate(pem: Option<String>) {
 
 fn build(what: For) -> reqwest::Client {
     let mut b = reqwest::Client::builder()
+        // (No Referer: after a redirect it would give the full address here to the other server.)
+        .referer(false)
         .use_rustls_tls()
         .user_agent(concat!("MemoCtrl/", env!("CARGO_PKG_VERSION"), " (Linux)"))
         .connect_timeout(std::time::Duration::from_secs(15))
